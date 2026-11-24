@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 
 const empty = { name: '', unit: 'kg', quantity: 0, reorderThreshold: 0 };
 
-export default function InventoryPanel() {
+export default function InventoryPanel({ onChange }) {
   const { token } = useAuth();
   const [data, setData] = useState({ items: [], summary: {} });
   const [form, setForm] = useState(empty);
@@ -13,7 +13,7 @@ export default function InventoryPanel() {
 
   const load = useCallback(() => api('/inventory', { token }).then(setData).catch((e) => setError(e.message)), [token]);
   useEffect(() => { load(); }, [load]);
-  const run = async (fn) => { setError(''); try { await fn(); await load(); } catch (e) { setError(e.message); } };
+  const run = async (fn) => { setError(''); try { await fn(); await load(); if (onChange) onChange(); } catch (e) { setError(e.message); } };
   const adjust = (id) => {
     const v = window.prompt('Change in stock (e.g. 5 to add, -2 to remove)');
     if (v) run(() => api(`/inventory/${id}/adjust`, { method: 'POST', token, body: { delta: Number(v) } }));

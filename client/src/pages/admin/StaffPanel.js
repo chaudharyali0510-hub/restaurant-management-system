@@ -6,7 +6,7 @@ const ROLES = ['admin', 'manager', 'cashier', 'waiter', 'kitchen'];
 const emptyEmp = { name: '', email: '', password: '', role: 'waiter', position: '', phone: '' };
 const emptyReq = { action: 'add', targetUser: '', name: '', email: '', role: 'waiter', position: '', phone: '', reason: '' };
 
-export default function StaffPanel() {
+export default function StaffPanel({ onChange }) {
   const { token, user } = useAuth();
   const isAdmin = user.role === 'admin';
   const [users, setUsers] = useState([]);
@@ -41,6 +41,7 @@ export default function StaffPanel() {
       await fn();
       if (successMsg) setMsg(successMsg);
       await load();
+      if (onChange) onChange();
     } catch (e) {
       setError(e.message);
     }

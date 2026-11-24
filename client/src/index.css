@@ -941,3 +941,28 @@ button.gold:hover:not(:disabled) {
 .ing-table select {
   margin-top: 0;
 }
+
+/* Notification count badge on Staff / Inventory chips */
+.chip {
+  position: relative;
+}
+
+.chip-badge {
+  position: absolute;
+  top: -7px;
+  right: -6px;
+  min-width: 21px;
+  height: 21px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--terracotta);
+  color: #FFFFFF;
+  font-size: 0.74rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--cream);
+  box-shadow: 0 2px 6px rgba(18, 62, 58, 0.24);
+  line-height: 1;
+}

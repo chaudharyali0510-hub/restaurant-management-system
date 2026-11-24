@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { api } from '../../services/api';
 import { LogoutIcon } from '../../components/Icons';
 import OrdersPanel from './OrdersPanel';
 import MenuPanel from './MenuPanel';
@@ -13,7 +14,7 @@ import ReportsPanel from './ReportsPanel';
 import AiPanel from './AiPanel';
 
 export default function Dashboard() {
-  const { user, logout } = useAuth();
+  const { token, user, logout } = useAuth();
   const role = user.role;
   const tabs = [];
   if (['admin', 'manager', 'cashier', 'waiter'].includes(role)) tabs.push('Orders', 'POS', 'Tables');
@@ -21,7 +22,36 @@ export default function Dashboard() {
   if (['admin', 'manager'].includes(role)) tabs.push('Menu', 'Inventory', 'Reports', 'AI');
   if (['admin', 'manager', 'cashier'].includes(role)) tabs.push('Customers');
   if (['admin', 'manager'].includes(role)) tabs.push('Staff');
+
   const [tab, setTab] = useState(tabs[0]);
+  const [badges, setBadges] = useState({ Inventory: 0, Staff: 0 });
+
+  const refreshBadges = useCallback(async () => {
+    const next = { Inventory: 0, Staff: 0 };
+    const tasks = [];
+    if (['admin', 'manager'].includes(role)) {
+      tasks.push(
+        api('/inventory', { token })
+          .then((d) => { next.Inventory = d?.summary?.lowStock || 0; })
+          .catch(() => {})
+      );
+    }
+    if (role === 'admin') {
+      tasks.push(
+        api('/employees/requests', { token })
+          .then((list) => { next.Staff = (list || []).filter((r) => r.status === 'pending').length; })
+          .catch(() => {})
+      );
+    }
+    await Promise.all(tasks);
+    setBadges(next);
+  }, [role, token]);
+
+  useEffect(() => {
+    refreshBadges();
+    const t = setInterval(refreshBadges, 10000);
+    return () => clearInterval(t);
+  }, [refreshBadges, tab]);
 
   return (
     <>
@@ -32,18 +62,23 @@ export default function Dashboard() {
         </button>
       </div>
       <div className="chips">
-        {tabs.map((t) => <button key={t} className={t === tab ? 'chip on' : 'chip'} onClick={() => setTab(t)}>{t}</button>)}
+        {tabs.map((t) => (
+          <button key={t} className={t === tab ? 'chip on' : 'chip'} onClick={() => setTab(t)}>
+            {t}
+            {badges[t] > 0 && <span className="chip-badge">{badges[t]}</span>}
+          </button>
+        ))}
       </div>
       {tab === 'Orders' && <OrdersPanel />}
       {tab === 'POS' && <PosPanel />}
       {tab === 'Tables' && <TablesPanel />}
       {tab === 'Kitchen' && <KitchenPanel />}
       {tab === 'Menu' && <MenuPanel />}
-      {tab === 'Inventory' && <InventoryPanel />}
+      {tab === 'Inventory' && <InventoryPanel onChange={refreshBadges} />}
       {tab === 'Reports' && <ReportsPanel />}
       {tab === 'AI' && <AiPanel />}
       {tab === 'Customers' && <CustomersPanel />}
-      {tab === 'Staff' && <StaffPanel />}
+      {tab === 'Staff' && <StaffPanel onChange={refreshBadges} />}
     </>
   );
 }
