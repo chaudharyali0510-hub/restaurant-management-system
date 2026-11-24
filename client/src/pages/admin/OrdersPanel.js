@@ -17,6 +17,17 @@ export default function OrdersPanel() {
     try { await api(`/orders/${id}`, { method: 'PUT', token, body }); load(); } catch (e) { setError(e.message); }
   };
 
+  const showBill = async (id) => {
+    try {
+      const b = await api(`/orders/${id}/bill`, { token });
+      const w = window.open('', '_blank', 'width=380,height=600');
+      const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      w.document.write(`<pre style="font-family:monospace">${esc(b.restaurant.name)}\n${esc(b.restaurant.address || '')}\n${esc(b.restaurant.phone || '')}\n--------------------------------\nOrder: ${esc(b.reference)}\n${new Date(b.date).toLocaleString()}\n${esc(b.orderType)}\n--------------------------------\n${b.lines.map((l) => `${l.quantity} x ${esc(l.name)}  @${l.price} = ${l.amount}`).join('\n')}\n--------------------------------\nTOTAL: Rs. ${b.total}\nPayment: ${esc(b.payment.method)} (${esc(b.payment.status)})</pre>`);
+      w.document.close();
+      w.print();
+    } catch (e) { setError(e.message); }
+  };
+
   return (
     <div>
       {error && <p className="error">{error}</p>}
@@ -38,6 +49,7 @@ export default function OrdersPanel() {
                 {STATUSES.map((s) => <option key={s}>{s}</option>)}
               </select>
             </label>
+            <button className="sm" onClick={() => showBill(o._id)}>Bill</button>
             {canPay && (
               <label>Payment ({o.payment.status})
                 <select value={o.payment.method} onChange={(e) => update(o._id, { payment: { method: e.target.value, status: e.target.value === 'unpaid' ? 'unpaid' : 'paid' } })}>

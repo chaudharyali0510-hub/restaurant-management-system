@@ -56,6 +56,85 @@ router.post('/', placeLimiter, async (req, res, next) => {
   }
 });
 
+// Validates item ids/quantities/availability and captures current prices.
+async function priceLines(items) {
+  if (!Array.isArray(items) || items.length === 0 || items.length > 50) throw new HttpError(400, 'Order must contain items');
+  const lines = [];
+  for (const it of items) {
+    const qty = Number(it.quantity);
+    if (!Number.isInteger(qty) || qty < 1 || qty > 99) throw new HttpError(400, 'Invalid quantity');
+    const menu = await MenuItem.findById(it.menuItem).catch(() => null);
+    if (!menu) throw new HttpError(400, 'A menu item no longer exists');
+    if (!menu.isAvailable) throw new HttpError(400, `${menu.name} is currently unavailable`);
+    lines.push({ menuItem: menu._id, name: menu.name, price: menu.price, quantity: qty });
+  }
+  return lines;
+}
+
+// Staff POS: create dine-in / takeaway orders (source = pos).
+router.post('/pos', staff, async (req, res, next) => {
+  try {
+    const { orderType, items, notes, customer = {} } = req.body;
+    if (!['dine-in', 'takeaway'].includes(orderType)) throw new HttpError(400, 'orderType must be dine-in or takeaway');
+    const lines = await priceLines(items);
+    const subtotal = lines.reduce((s, l) => s + l.price * l.quantity, 0);
+    const order = await Order.create({
+      reference: makeReference(),
+      source: 'pos',
+      orderType,
+      customer: { name: customer.name, phone: customer.phone },
+      items: lines,
+      notes,
+      subtotal,
+      total: subtotal,
+      status: 'confirmed',
+      createdBy: req.user._id,
+    });
+    res.status(201).json(order);
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Replace items on an order that has not gone to the kitchen yet (pending/confirmed).
+router.put('/:id/items', staff, async (req, res, next) => {
+  try {
+    const o = await Order.findById(req.params.id);
+    if (!o) throw new HttpError(404, 'Order not found');
+    if (!['pending', 'confirmed'].includes(o.status)) throw new HttpError(409, 'Order can no longer be edited');
+    if (o.payment.status === 'paid') throw new HttpError(409, 'Paid orders cannot be edited');
+    const fee = (o.total || 0) - (o.subtotal || 0); // keep any delivery fee captured at order time
+    o.items = await priceLines(req.body.items);
+    o.subtotal = o.items.reduce((s, l) => s + l.price * l.quantity, 0);
+    o.total = o.subtotal + fee;
+    await o.save();
+    res.json(o);
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Printable bill data.
+router.get('/:id/bill', staff, async (req, res, next) => {
+  try {
+    const o = await Order.findById(req.params.id);
+    if (!o) throw new HttpError(404, 'Order not found');
+    const settings = await Settings.get();
+    res.json({
+      restaurant: { name: settings.name, address: settings.address, phone: settings.phone },
+      reference: o.reference,
+      date: o.createdAt,
+      orderType: o.orderType,
+      lines: o.items.map((i) => ({ name: i.name, price: i.price, quantity: i.quantity, amount: i.price * i.quantity })),
+      subtotal: o.subtotal,
+      total: o.total,
+      payment: o.payment,
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
 // Public: status lookup by reference (limited fields only).
 router.get('/track/:reference', async (req, res, next) => {
   try {

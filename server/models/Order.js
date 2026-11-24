@@ -8,8 +8,8 @@ const orderSchema = new mongoose.Schema(
     source: { type: String, enum: ['website', 'pos', 'whatsapp'], default: 'website' },
     orderType: { type: String, enum: ['pickup', 'delivery', 'dine-in', 'takeaway'], required: true },
     customer: {
-      name: { type: String, required: true, trim: true },
-      phone: { type: String, required: true, trim: true },
+      name: { type: String, trim: true, required: function () { return this.source === 'website'; } },
+      phone: { type: String, trim: true, required: function () { return this.source === 'website'; } },
       address: { type: String, trim: true },
     },
     items: [
@@ -21,6 +21,7 @@ const orderSchema = new mongoose.Schema(
       },
     ],
     notes: { type: String, trim: true },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     subtotal: Number,
     total: Number,
     status: { type: String, enum: STATUSES, default: 'pending' },
@@ -34,3 +35,4 @@ const orderSchema = new mongoose.Schema(
 
 module.exports = mongoose.model('Order', orderSchema);
 module.exports.STATUSES = STATUSES;
+

@@ -62,11 +62,32 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   r = await call('PUT', `/orders/${r.body[0]._id}`, { status: 'confirmed', payment: { method: 'cash', status: 'paid' } }, admin);
   ok('status + payment update', r.body.status === 'confirmed' && r.body.payment.status === 'paid');
 
+  // ---- Day 8: POS ----
+  const posToken = (await call('POST', '/auth/register', { name: 'Cash', email: 'c@x.com', password: 'password123', role: 'cashier' }, admin)) && (await call('POST', '/auth/login', { email: 'c@x.com', password: 'password123' })).body.token;
+  r = await call('POST', '/orders/pos', { orderType: 'dine-in', items: [{ menuItem: karahi._id, quantity: 1 }, { menuItem: burger._id, quantity: 1 }] }, posToken);
+  ok('POS rejects unavailable item', r.status === 400);
+  await call('PATCH', `/menu/${burger._id}/availability`, null, admin);
+  r = await call('POST', '/orders/pos', { orderType: 'website', items: [{ menuItem: karahi._id, quantity: 1 }] }, posToken);
+  ok('POS rejects bad orderType', r.status === 400);
+  r = await call('POST', '/orders/pos', { orderType: 'dine-in', items: [{ menuItem: karahi._id, quantity: 1 }, { menuItem: burger._id, quantity: 2 }] }, posToken);
+  ok('POS dine-in order created w/o customer', r.status === 201 && r.body.source === 'pos' && r.body.total === 3700);
+  const posId = r.body._id;
+  r = await call('PUT', `/orders/${posId}/items`, { items: [{ menuItem: karahi._id, quantity: 3 }] }, posToken);
+  ok('edit items recalculates total', r.status === 200 && r.body.total === 5400);
+  r = await call('GET', `/orders/${posId}/bill`, null, posToken);
+  ok('bill has lines and total', r.status === 200 && r.body.lines.length === 1 && r.body.total === 5400);
+  r = await call('PUT', `/orders/${posId}`, { payment: { method: 'card', status: 'paid' } }, posToken);
+  ok('cashier records payment', r.status === 200 && r.body.payment.status === 'paid');
+  r = await call('PUT', `/orders/${posId}/items`, { items: [{ menuItem: karahi._id, quantity: 1 }] }, posToken);
+  ok('paid order cannot be edited', r.status === 409);
+  r = await call('POST', '/orders/pos', { orderType: 'takeaway', items: [{ menuItem: karahi._id, quantity: 1 }] }, kitchen);
+  ok('kitchen cannot use POS (403)', r.status === 403);
   console.log(`\nAll ${n} checks passed`);
   server.close();
   await mongoose.connection.dropDatabase();
   await mongoose.disconnect();
 })().catch((e) => { console.error('FAIL:', e.message); process.exit(1); });
+
 
 
 

@@ -26,3 +26,10 @@ button:disabled { opacity: .6; }
 button.sm { padding: 3px 9px; }
 button.danger { background: #b00020; }
 @media (max-width: 700px) { .two { grid-template-columns: 1fr; } }
+
+.nav { flex-wrap: wrap; gap: 8px 16px; }
+.nav a { white-space: nowrap; }
+select { appearance: auto; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.row input, .row select { max-width: 100%; }
+.pos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+.pos-grid button { text-align: left; background: #f3e9e0; color: #222; }

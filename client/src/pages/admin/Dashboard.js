@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import OrdersPanel from './OrdersPanel';
 import MenuPanel from './MenuPanel';
+import PosPanel from './PosPanel';
 import StaffPanel from './StaffPanel';
 
 export default function Dashboard() {
   const { user, logout } = useAuth();
   const role = user.role;
   const tabs = [];
-  if (['admin', 'manager', 'cashier', 'waiter'].includes(role)) tabs.push('Orders');
+  if (['admin', 'manager', 'cashier', 'waiter'].includes(role)) tabs.push('Orders', 'POS');
   if (['admin', 'manager'].includes(role)) tabs.push('Menu');
   if (role === 'admin') tabs.push('Staff');
   const [tab, setTab] = useState(tabs[0]);
@@ -24,6 +25,7 @@ export default function Dashboard() {
         {tabs.map((t) => <button key={t} className={t === tab ? 'chip on' : 'chip'} onClick={() => setTab(t)}>{t}</button>)}
       </div>
       {tab === 'Orders' && <OrdersPanel />}
+      {tab === 'POS' && <PosPanel />}
       {tab === 'Menu' && <MenuPanel />}
       {tab === 'Staff' && <StaffPanel />}
     </>
