@@ -1,0 +1,27 @@
+const mongoose = require('mongoose');
+
+// Single-document collection: restaurantSettings
+const settingsSchema = new mongoose.Schema(
+  {
+    name: { type: String, default: 'My Restaurant' },
+    tagline: String,
+    logo: String,
+    phone: String,
+    email: String,
+    address: String,
+    mapUrl: String,
+    openingHours: { type: String, default: 'Mon-Sun 11:00 - 23:00' },
+    services: {
+      pickup: { type: Boolean, default: true },
+      delivery: { type: Boolean, default: true },
+    },
+    deliveryFee: { type: Number, default: 0 },
+  },
+  { timestamps: true, collection: 'restaurantSettings' }
+);
+
+settingsSchema.statics.get = async function () {
+  return (await this.findOne()) || this.create({});
+};
+
+module.exports = mongoose.model('Settings', settingsSchema);

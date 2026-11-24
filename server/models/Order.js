@@ -1,0 +1,36 @@
+const mongoose = require('mongoose');
+
+const STATUSES = ['pending', 'confirmed', 'preparing', 'ready', 'completed', 'cancelled'];
+
+const orderSchema = new mongoose.Schema(
+  {
+    reference: { type: String, unique: true, index: true },
+    source: { type: String, enum: ['website', 'pos', 'whatsapp'], default: 'website' },
+    orderType: { type: String, enum: ['pickup', 'delivery', 'dine-in', 'takeaway'], required: true },
+    customer: {
+      name: { type: String, required: true, trim: true },
+      phone: { type: String, required: true, trim: true },
+      address: { type: String, trim: true },
+    },
+    items: [
+      {
+        menuItem: { type: mongoose.Schema.Types.ObjectId, ref: 'MenuItem', required: true },
+        name: String, // captured at order time
+        price: Number, // captured at order time
+        quantity: { type: Number, required: true, min: 1 },
+      },
+    ],
+    notes: { type: String, trim: true },
+    subtotal: Number,
+    total: Number,
+    status: { type: String, enum: STATUSES, default: 'pending' },
+    payment: {
+      method: { type: String, enum: ['cash', 'card', 'unpaid'], default: 'unpaid' },
+      status: { type: String, enum: ['unpaid', 'paid'], default: 'unpaid' },
+    },
+  },
+  { timestamps: true }
+);
+
+module.exports = mongoose.model('Order', orderSchema);
+module.exports.STATUSES = STATUSES;

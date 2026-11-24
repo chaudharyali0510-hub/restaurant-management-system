@@ -1,0 +1,112 @@
+const router = require('express').Router();
+const crypto = require('crypto');
+const rateLimit = require('express-rate-limit');
+const Order = require('../models/Order');
+const MenuItem = require('../models/MenuItem');
+const Settings = require('../models/Settings');
+const { protect, authorize } = require('../middleware/auth');
+const { HttpError } = require('../middleware/error');
+
+const placeLimiter = rateLimit({ windowMs: 60 * 1000, limit: 20, message: { message: 'Too many orders, slow down' } });
+const staff = [protect, authorize('manager', 'cashier', 'waiter')];
+
+const makeReference = () => {
+  const d = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  return `RMS-${d}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+};
+
+// Public: customer places an order. Prices/availability are validated on the server.
+router.post('/', placeLimiter, async (req, res, next) => {
+  try {
+    const { customer, orderType, items, notes } = req.body;
+    if (!customer || !customer.name || !customer.phone) throw new HttpError(400, 'Customer name and phone are required');
+    if (!/^[+\d][\d\s-]{6,18}$/.test(customer.phone)) throw new HttpError(400, 'Invalid phone number');
+    if (!['pickup', 'delivery'].includes(orderType)) throw new HttpError(400, 'orderType must be pickup or delivery');
+    if (!Array.isArray(items) || items.length === 0 || items.length > 50) throw new HttpError(400, 'Order must contain items');
+
+    const settings = await Settings.get();
+    if (!settings.services[orderType]) throw new HttpError(400, `${orderType} is not offered`);
+    if (orderType === 'delivery' && !customer.address) throw new HttpError(400, 'Delivery address is required');
+
+    const lines = [];
+    for (const it of items) {
+      const qty = Number(it.quantity);
+      if (!Number.isInteger(qty) || qty < 1 || qty > 99) throw new HttpError(400, 'Invalid quantity');
+      const menu = await MenuItem.findById(it.menuItem).catch(() => null);
+      if (!menu) throw new HttpError(400, 'A menu item no longer exists');
+      if (!menu.isAvailable) throw new HttpError(400, `${menu.name} is currently unavailable`);
+      lines.push({ menuItem: menu._id, name: menu.name, price: menu.price, quantity: qty });
+    }
+    const subtotal = lines.reduce((s, l) => s + l.price * l.quantity, 0);
+    const total = subtotal + (orderType === 'delivery' ? settings.deliveryFee : 0);
+
+    const order = await Order.create({
+      reference: makeReference(),
+      source: 'website',
+      orderType,
+      customer: { name: customer.name, phone: customer.phone, address: customer.address },
+      items: lines,
+      notes,
+      subtotal,
+      total,
+    });
+    res.status(201).json({ reference: order.reference, total: order.total, status: order.status });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Public: status lookup by reference (limited fields only).
+router.get('/track/:reference', async (req, res, next) => {
+  try {
+    const o = await Order.findOne({ reference: req.params.reference });
+    if (!o) throw new HttpError(404, 'Order not found');
+    res.json({ reference: o.reference, status: o.status, orderType: o.orderType, total: o.total, items: o.items.map((i) => ({ name: i.name, quantity: i.quantity })), createdAt: o.createdAt });
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.get('/', staff, async (req, res, next) => {
+  try {
+    const filter = {};
+    if (req.query.status) filter.status = req.query.status;
+    if (req.query.source) filter.source = req.query.source;
+    res.json(await Order.find(filter).sort('-createdAt').limit(200));
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.get('/:id', staff, async (req, res, next) => {
+  try {
+    const o = await Order.findById(req.params.id);
+    if (!o) throw new HttpError(404, 'Order not found');
+    res.json(o);
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Status / payment update by staff.
+router.put('/:id', staff, async (req, res, next) => {
+  try {
+    const o = await Order.findById(req.params.id);
+    if (!o) throw new HttpError(404, 'Order not found');
+    if (req.body.status) {
+      if (!Order.STATUSES.includes(req.body.status)) throw new HttpError(400, 'Invalid status');
+      o.status = req.body.status;
+    }
+    if (req.body.payment) {
+      if (!['admin', 'manager', 'cashier'].includes(req.user.role)) throw new HttpError(403, 'Only cashier/manager can record payments');
+      if (req.body.payment.method) o.payment.method = req.body.payment.method;
+      if (req.body.payment.status) o.payment.status = req.body.payment.status;
+    }
+    await o.save();
+    res.json(o);
+  } catch (e) {
+    next(e);
+  }
+});
+
+module.exports = router;

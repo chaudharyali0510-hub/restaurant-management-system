@@ -1,0 +1,40 @@
+# Restaurant Management System
+
+AI-powered, unified restaurant operations platform (MERN). Source plan: `../Proposal/Restaurant_Management_System_Roadmap.docx` (14-day roadmap).
+
+## Quick start (local)
+Prerequisites: Node 20+, MongoDB running on `localhost:27017`.
+
+```powershell
+cd server; copy .env.example .env   # then edit JWT_SECRET
+npm install; npm run seed            # creates admin + sample menu
+npm run dev                          # API on :5000
+
+cd ../client; npm install; npm start # site on :3000
+```
+Default admin (from `.env`): `admin@restaurant.local` / `ChangeMe123!` — **change it**.
+Test the API: `cd server; npm test` (uses a throwaway DB `rms-smoke-test`).
+
+## Milestones (from the roadmap)
+| Day | Milestone | Status |
+|---|---|---|
+| 1 | Setup: React + Express + MongoDB connected | Done |
+| 2 | Auth (JWT, bcrypt) + role middleware, admin seed | Done (API tested); role-based dashboard UI |
+| 3 | Menu & categories CRUD, availability toggle | Done (API tested); image = URL only |
+| 4 | Public website: home, menu, categories, responsive | Built, needs browser review |
+| 5 | Cart + checkout | Built, needs browser review |
+| 6 | Order API: server-side price/availability validation, reference, admin view + status | Done (API tested) |
+| 7 | Integration testing + demo (**50% target**) | In progress |
+| 8 | POS: dine-in/takeaway, bills, payments, history | Pending |
+| 9 | Tables + waiter workflow | Pending |
+| 10 | Kitchen display | Pending |
+| 11 | Inventory, customers, employees | Pending |
+| 12 | Reports, AI assistant, n8n | Pending |
+| 13 | WhatsApp (live API or labelled prototype) | Pending |
+| 14 | Final testing, polish, docs, demo | Pending |
+
+## Structure
+`server/` Express API (`routes`, `models`, `middleware`, `scripts`) · `client/` React app (`pages/customer`, `pages/admin`, `context`, `services`).
+
+## Rules (from the roadmap)
+Server validates prices/availability/permissions; RBAC enforced on backend; one shared order workflow for all channels; AI must use real data with human approval for consequential actions.
