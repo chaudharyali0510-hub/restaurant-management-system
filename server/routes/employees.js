@@ -7,7 +7,7 @@ const PROFILE = ['name', 'phone', 'role', 'isActive', 'position', 'hireDate', 'n
 
 router.get('/', protect, authorize('manager'), async (req, res, next) => {
   try {
-    const filter = {};
+    const filter = { role: { $ne: 'customer' } };
     if (req.query.role) filter.role = req.query.role;
     if (req.query.active) filter.isActive = req.query.active === 'true';
     res.json(await User.find(filter).sort('name'));

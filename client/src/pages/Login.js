@@ -13,8 +13,8 @@ export default function Login() {
     e.preventDefault();
     setError('');
     try {
-      await login(email, password);
-      nav('/staff');
+      const u = await login(email, password);
+      nav(u.role === 'customer' ? '/' : '/staff');
     } catch (err) {
       setError(err.message);
     }

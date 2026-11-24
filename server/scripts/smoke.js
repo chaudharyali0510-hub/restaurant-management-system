@@ -47,13 +47,24 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   ok('unavailable hidden from public', r.body.length === 2);
 
   const customer = { name: 'Ali', phone: '+923001234567' };
-  r = await call('POST', '/orders', { customer, orderType: 'pickup', items: [{ menuItem: burger._id, quantity: 1 }] });
-  ok('unavailable item rejected', r.status === 400);
   const karahi = (await call('GET', '/menu')).body.find((i) => i.name === 'Chicken Karahi');
-  r = await call('POST', '/orders', { customer, orderType: 'pickup', items: [{ menuItem: karahi._id, quantity: 2, price: 1 }] });
+  r = await call('POST', '/orders', { customer, orderType: 'pickup', items: [{ menuItem: karahi._id, quantity: 1 }] });
+  ok('unauthenticated website order rejected (401)', r.status === 401);
+  r = await call('POST', '/auth/signup', { name: 'Ali', email: 'ali@cust.local', password: 'password123', phone: '+923001234567', role: 'admin' });
+  ok('customer signup forces role=customer', r.status === 201 && r.body.token && r.body.user.role === 'customer');
+  const custToken = r.body.token;
+  r = await call('GET', '/orders', null, custToken);
+  ok('customer blocked from staff order list (403)', r.status === 403);
+  r = await call('GET', '/employees', null, admin);
+  ok('customers excluded from employee directory', r.status === 200 && r.body.every((u) => u.role !== 'customer'));
+  r = await call('POST', '/orders', { customer, orderType: 'pickup', items: [{ menuItem: burger._id, quantity: 1 }] }, custToken);
+  ok('unavailable item rejected', r.status === 400);
+  r = await call('POST', '/orders', { customer, orderType: 'pickup', items: [{ menuItem: karahi._id, quantity: 2, price: 1 }] }, custToken);
   ok('order placed with server-side price', r.status === 201 && r.body.total === 3600);
   const ref = r.body.reference;
-  r = await call('POST', '/orders', { customer, orderType: 'delivery', items: [{ menuItem: karahi._id, quantity: 1 }] });
+  r = await call('GET', '/orders/my', null, custToken);
+  ok('customer can view own orders', r.status === 200 && r.body.length === 1 && r.body[0].reference === ref);
+  r = await call('POST', '/orders', { customer, orderType: 'delivery', items: [{ menuItem: karahi._id, quantity: 1 }] }, custToken);
   ok('delivery needs address', r.status === 400);
   r = await call('GET', `/orders/track/${ref}`);
   ok('public tracking', r.status === 200 && r.body.status === 'pending' && !r.body.customer);

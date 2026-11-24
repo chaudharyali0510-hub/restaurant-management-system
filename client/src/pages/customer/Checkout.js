@@ -2,11 +2,19 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import { useCart } from '../../context/CartContext';
+import { useAuth } from '../../context/AuthContext';
 
 export default function Checkout() {
   const { items, setQty, remove, clear, subtotal } = useCart();
+  const { token, user } = useAuth();
   const [settings, setSettings] = useState(null);
-  const [form, setForm] = useState({ name: '', phone: '', orderType: 'pickup', address: '', notes: '' });
+  const [form, setForm] = useState({
+    name: user?.name || '',
+    phone: user?.phone || '',
+    orderType: 'pickup',
+    address: '',
+    notes: '',
+  });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
@@ -23,6 +31,7 @@ export default function Checkout() {
     try {
       const res = await api('/orders', {
         method: 'POST',
+        token,
         body: {
           customer: { name: form.name, phone: form.phone, address: form.address },
           orderType: form.orderType,

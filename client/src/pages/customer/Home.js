@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import { useCart } from '../../context/CartContext';
+import { useAuth } from '../../context/AuthContext';
 
 export default function Home() {
   const [settings, setSettings] = useState(null);
@@ -9,6 +11,8 @@ export default function Home() {
   const [active, setActive] = useState('all');
   const [error, setError] = useState('');
   const { add } = useCart();
+  const { token } = useAuth();
+  const nav = useNavigate();
 
   useEffect(() => {
     Promise.all([api('/settings'), api('/categories'), api('/menu')])
@@ -17,6 +21,14 @@ export default function Home() {
   }, []);
 
   const shown = active === 'all' ? menu : menu.filter((i) => i.category?._id === active);
+
+  const handleAdd = (item) => {
+    if (!token) {
+      nav('/customer-login', { state: { from: '/', message: 'Please log in or create an account before adding items to your cart.' } });
+      return;
+    }
+    add(item);
+  };
 
   return (
     <>
@@ -28,6 +40,12 @@ export default function Home() {
             {[settings.address, settings.phone, settings.openingHours].filter(Boolean).join(' · ')}
           </p>
         </header>
+      )}
+      {!token && (
+        <div className="panel row">
+          <span>Please log in to add items to your cart and place an order.</span>
+          <Link to="/customer-login"><button className="sm">Login / Sign up</button></Link>
+        </div>
       )}
       {error && <p className="error">{error}</p>}
       <div className="chips">
@@ -44,7 +62,7 @@ export default function Home() {
             <p className="muted">{i.description}</p>
             <div className="row">
               <strong>Rs. {i.price}</strong>
-              <button onClick={() => add(i)}>Add to cart</button>
+              <button onClick={() => handleAdd(i)}>{token ? 'Add to cart' : 'Log in to order'}</button>
             </div>
           </div>
         ))}

@@ -19,11 +19,16 @@ const makeReference = () => {
   return `RMS-${d}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 };
 
-// Public: customer places an order. Prices/availability are validated on the server.
-router.post('/', placeLimiter, async (req, res, next) => {
+// Authenticated customer places a website order. Prices/availability are validated on the server.
+router.post('/', protect, placeLimiter, async (req, res, next) => {
   try {
-    const { customer, orderType, items, notes } = req.body;
-    if (!customer || !customer.name || !customer.phone) throw new HttpError(400, 'Customer name and phone are required');
+    const { orderType, items, notes } = req.body;
+    const customer = {
+      name: req.body.customer?.name || req.user.name,
+      phone: req.body.customer?.phone || req.user.phone,
+      address: req.body.customer?.address,
+    };
+    if (!customer.name || !customer.phone) throw new HttpError(400, 'Customer name and phone are required');
     if (!/^[+\d][\d\s-]{6,18}$/.test(customer.phone)) throw new HttpError(400, 'Invalid phone number');
     if (!['pickup', 'delivery'].includes(orderType)) throw new HttpError(400, 'orderType must be pickup or delivery');
     if (!Array.isArray(items) || items.length === 0 || items.length > 50) throw new HttpError(400, 'Order must contain items');
@@ -53,10 +58,20 @@ router.post('/', placeLimiter, async (req, res, next) => {
       notes,
       subtotal,
       total,
+      createdBy: req.user._id,
     });
     await upsertCustomer(order.customer);
     notifyOrder(order, 'order.created');
     res.status(201).json({ reference: order.reference, total: order.total, status: order.status });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Logged-in customer's own order history.
+router.get('/my', protect, async (req, res, next) => {
+  try {
+    res.json(await Order.find({ createdBy: req.user._id }).sort('-createdAt').limit(50));
   } catch (e) {
     next(e);
   }
