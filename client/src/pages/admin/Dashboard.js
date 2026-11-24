@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { LogoutIcon } from '../../components/Icons';
 import OrdersPanel from './OrdersPanel';
 import MenuPanel from './MenuPanel';
 import PosPanel from './PosPanel';
@@ -24,9 +25,11 @@ export default function Dashboard() {
 
   return (
     <>
-      <div className="row">
-        <h2>{user.name} <span className="badge">{role}</span></h2>
-        <button className="sm" onClick={logout}>Log out</button>
+      <div className="row" style={{ marginBottom: 8 }}>
+        <h2 style={{ margin: 0 }}>{user.name} <span className="badge">{role}</span></h2>
+        <button className="icon-btn dark-icon-btn" onClick={logout} title="Log out" aria-label="Log out">
+          <LogoutIcon />
+        </button>
       </div>
       <div className="chips">
         {tabs.map((t) => <button key={t} className={t === tab ? 'chip on' : 'chip'} onClick={() => setTab(t)}>{t}</button>)}

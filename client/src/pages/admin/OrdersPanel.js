@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import { ReceiptIcon } from '../../components/Icons';
 
 const STATUSES = ['pending', 'confirmed', 'preparing', 'ready', 'completed', 'cancelled'];
 
@@ -33,29 +34,52 @@ export default function OrdersPanel() {
       {error && <p className="error">{error}</p>}
       {orders.length === 0 && <p className="muted">No orders yet.</p>}
       {orders.map((o) => (
-        <div className="panel" key={o._id}>
-          <div className="row">
-            <strong>{o.reference}</strong>
-            <span className="badge">{o.source}</span>
-            <span className="badge">{o.orderType}</span>
-            {o.table && <span className="badge">Table {o.table.number}</span>}
-            {o.waiter && <span className="badge">Waiter: {o.waiter.name}</span>}
-            <span>Rs. {o.total}</span>
+        <div className="panel order-card" key={o._id}>
+          <div className="order-header">
+            <div className="order-meta">
+              <strong className="order-ref">{o.reference}</strong>
+              <div className="order-tags">
+                <span className="order-tag tag-source">{o.source.toUpperCase()}</span>
+                <span className="order-tag tag-type">{o.orderType}</span>
+                {o.table && <span className="order-tag tag-table">Table {o.table.number}</span>}
+                {o.waiter && <span className="order-tag tag-waiter">Waiter: {o.waiter.name}</span>}
+              </div>
+            </div>
+            <strong className="order-total">Rs. {o.total}</strong>
           </div>
-          <p>{o.customer.name} · {o.customer.phone}{o.customer.address ? ` · ${o.customer.address}` : ''}</p>
-          <ul>{o.items.map((i, n) => <li key={n}>{i.quantity} x {i.name}</li>)}</ul>
-          {o.notes && <p className="muted">Note: {o.notes}</p>}
-          <div className="row">
-            <label>Status
+
+          {(o.customer?.name || o.customer?.phone) && (
+            <p className="muted" style={{ margin: '10px 0 6px' }}>
+              {[o.customer.name, o.customer.phone, o.customer.address].filter(Boolean).join(' · ')}
+            </p>
+          )}
+          <ul className="order-items">
+            {o.items.map((i, n) => <li key={n}><strong>{i.quantity} &times;</strong> {i.name}</li>)}
+          </ul>
+          {o.notes && <p className="note">Note: {o.notes}</p>}
+
+          <div className="order-actions">
+            <label className="order-control">
+              <span>Status</span>
               <select value={o.status} onChange={(e) => update(o._id, { status: e.target.value })}>
                 {STATUSES.map((s) => <option key={s}>{s}</option>)}
               </select>
             </label>
-            <button className="sm" onClick={() => showBill(o._id)}>Bill</button>
+
+            <button className="bill-btn" onClick={() => showBill(o._id)}>
+              <ReceiptIcon /> Print Bill
+            </button>
+
             {canPay && (
-              <label>Payment ({o.payment.status})
-                <select value={o.payment.method} onChange={(e) => update(o._id, { payment: { method: e.target.value, status: e.target.value === 'unpaid' ? 'unpaid' : 'paid' } })}>
-                  <option value="unpaid">unpaid</option><option value="cash">cash</option><option value="card">card</option>
+              <label className="order-control">
+                <span>Payment ({o.payment.status})</span>
+                <select
+                  value={o.payment.method}
+                  onChange={(e) => update(o._id, { payment: { method: e.target.value, status: e.target.value === 'unpaid' ? 'unpaid' : 'paid' } })}
+                >
+                  <option value="unpaid">unpaid</option>
+                  <option value="cash">cash</option>
+                  <option value="card">card</option>
                 </select>
               </label>
             )}
@@ -65,4 +89,3 @@ export default function OrdersPanel() {
     </div>
   );
 }
-

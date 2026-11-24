@@ -1,6 +1,7 @@
 import { Routes, Route, Link, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { useCart } from './context/CartContext';
+import { TrackIcon, CartIcon, LoginIcon, LogoutIcon, StaffIcon } from './components/Icons';
 import Home from './pages/customer/Home';
 import Checkout from './pages/customer/Checkout';
 import Track from './pages/customer/Track';
@@ -36,25 +37,41 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <nav className="nav">
-        <Link to="/" className="brand">
-          Bazm <span className="urdu">بزم</span>
-        </Link>
-        <Link to="/track">Track order</Link>
-        {!isStaff && <Link to="/checkout">Cart ({user ? count : 0})</Link>}
-        {user ? (
-          isStaff ? (
-            <Link to="/staff">Staff</Link>
-          ) : (
-            <>
-              <span className="nav-user">{user.name}</span>
-              <button className="sm nav-logout" onClick={handleLogout}>Log out</button>
-            </>
-          )
-        ) : (
-          <Link to="/login">Login / Sign up</Link>
-        )}
-      </nav>
+      <header className="nav-wrap">
+        <nav className="nav">
+          <Link to="/" className="brand">
+            Bazm <span className="urdu">بزم</span>
+          </Link>
+          <div className="nav-actions">
+            <Link to="/track" className="icon-btn" title="Track order" aria-label="Track order">
+              <TrackIcon />
+            </Link>
+            {!isStaff && (
+              <Link to="/checkout" className="icon-btn" title="Cart" aria-label="Cart">
+                <CartIcon />
+                {user && count > 0 && <span className="cart-dot">{count}</span>}
+              </Link>
+            )}
+            {user ? (
+              <>
+                {isStaff && (
+                  <Link to="/staff" className="icon-btn" title="Staff dashboard" aria-label="Staff dashboard">
+                    <StaffIcon />
+                  </Link>
+                )}
+                <span className="nav-user" title={user.name}>{user.name}</span>
+                <button className="icon-btn nav-logout" onClick={handleLogout} title="Log out" aria-label="Log out">
+                  <LogoutIcon />
+                </button>
+              </>
+            ) : (
+              <Link to="/login" className="icon-btn" title="Login / Sign up" aria-label="Login / Sign up">
+                <LoginIcon />
+              </Link>
+            )}
+          </div>
+        </nav>
+      </header>
       <main className="container">
         <Routes>
           <Route path="/" element={<Home />} />
@@ -67,7 +84,17 @@ export default function App() {
         </Routes>
       </main>
       <footer className="footer">
-        <strong>Bazm</strong> <span className="urdu">بزم</span> · Crafted with warmth &amp; tradition
+        <div className="footer-inner">
+          <div>
+            <strong>Bazm</strong> <span className="urdu">بزم</span>
+            <p className="footer-sub">A gathering of heritage flavors &amp; warm hospitality.</p>
+          </div>
+          <div className="footer-links">
+            <Link to="/">Menu</Link>
+            <Link to="/track">Track Order</Link>
+            {!user && <Link to="/login">Account</Link>}
+          </div>
+        </div>
       </footer>
     </div>
   );
