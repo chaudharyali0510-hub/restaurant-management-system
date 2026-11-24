@@ -1,0 +1,65 @@
+const router = require('express').Router();
+const Ingredient = require('../models/Ingredient');
+const { protect, authorize } = require('../middleware/auth');
+const { HttpError } = require('../middleware/error');
+
+router.use(protect, authorize('manager'));
+const FIELDS = ['name', 'unit', 'quantity', 'reorderThreshold'];
+const pick = (b) => Object.fromEntries(FIELDS.filter((k) => b[k] !== undefined).map((k) => [k, b[k]]));
+
+router.get('/', async (req, res, next) => {
+  try {
+    const all = await Ingredient.find().sort('name');
+    const low = all.filter((i) => i.lowStock);
+    res.json({ items: all, summary: { total: all.length, lowStock: low.length, lowStockNames: low.map((i) => i.name) } });
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post('/', async (req, res, next) => {
+  try {
+    res.status(201).json(await Ingredient.create(pick(req.body)));
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.put('/:id', async (req, res, next) => {
+  try {
+    const i = await Ingredient.findByIdAndUpdate(req.params.id, pick(req.body), { returnDocument: 'after', runValidators: true });
+    if (!i) throw new HttpError(404, 'Ingredient not found');
+    res.json(i);
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Stock movement: positive = received, negative = used/wasted.
+router.post('/:id/adjust', async (req, res, next) => {
+  try {
+    const delta = Number(req.body.delta);
+    if (!Number.isFinite(delta) || delta === 0) throw new HttpError(400, 'delta must be a non-zero number');
+    const i = await Ingredient.findById(req.params.id);
+    if (!i) throw new HttpError(404, 'Ingredient not found');
+    if (i.quantity + delta < 0) throw new HttpError(400, 'Stock cannot go below zero');
+    i.quantity += delta;
+    await i.save();
+    res.json(i);
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.delete('/:id', async (req, res, next) => {
+  try {
+    const i = await Ingredient.findByIdAndDelete(req.params.id);
+    if (!i) throw new HttpError(404, 'Ingredient not found');
+    res.json({ message: 'Deleted' });
+  } catch (e) {
+    next(e);
+  }
+});
+
+module.exports = router;
+

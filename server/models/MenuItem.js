@@ -7,9 +7,11 @@ const menuItemSchema = new mongoose.Schema(
     price: { type: Number, required: true, min: 0 },
     image: { type: String, trim: true }, // URL (file upload can be added later)
     category: { type: mongoose.Schema.Types.ObjectId, ref: 'Category', required: true },
+    ingredients: [{ ingredient: { type: mongoose.Schema.Types.ObjectId, ref: 'Ingredient', required: true }, quantity: { type: Number, required: true, min: 0 }, _id: false }],
     isAvailable: { type: Boolean, default: true },
   },
   { timestamps: true }
 );
 
 module.exports = mongoose.model('MenuItem', menuItemSchema);
+

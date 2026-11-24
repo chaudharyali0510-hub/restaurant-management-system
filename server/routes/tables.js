@@ -24,7 +24,7 @@ router.post('/', manage, async (req, res, next) => {
 
 router.put('/:id', manage, async (req, res, next) => {
   try {
-    const t = await Table.findByIdAndUpdate(req.params.id, { number: req.body.number, seats: req.body.seats }, { new: true, runValidators: true, omitUndefined: true });
+    const t = await Table.findByIdAndUpdate(req.params.id, { number: req.body.number, seats: req.body.seats }, { returnDocument: 'after', runValidators: true, omitUndefined: true });
     if (!t) throw new HttpError(404, 'Table not found');
     res.json(t);
   } catch (e) {
@@ -61,3 +61,4 @@ router.patch('/:id/status', floor, async (req, res, next) => {
 });
 
 module.exports = router;
+

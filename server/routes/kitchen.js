@@ -2,6 +2,7 @@ const router = require('express').Router();
 const Order = require('../models/Order');
 const { protect, authorize } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
+const { deductStock } = require('../utils/services');
 
 router.use(protect, authorize('manager', 'kitchen'));
 
@@ -39,6 +40,7 @@ router.patch('/orders/:id/status', async (req, res, next) => {
     if (NEXT[o.status] !== req.body.status) throw new HttpError(409, `Cannot move order from ${o.status} to ${req.body.status}`);
     o.status = req.body.status;
     await o.save();
+    if (o.status === 'preparing') await deductStock(o);
     res.json({ _id: o._id, reference: o.reference, status: o.status });
   } catch (e) {
     next(e);
@@ -46,3 +48,4 @@ router.patch('/orders/:id/status', async (req, res, next) => {
 });
 
 module.exports = router;
+

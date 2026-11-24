@@ -3,7 +3,7 @@ const MenuItem = require('../models/MenuItem');
 const { protect, authorize } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
 
-const FIELDS = ['name', 'description', 'price', 'image', 'category', 'isAvailable'];
+const FIELDS = ['name', 'description', 'price', 'image', 'category', 'isAvailable', 'ingredients'];
 const pick = (b) => Object.fromEntries(FIELDS.filter((k) => b[k] !== undefined).map((k) => [k, b[k]]));
 const staff = [protect, authorize('manager')];
 
@@ -32,7 +32,7 @@ router.post('/', staff, async (req, res, next) => {
 
 router.put('/:id', staff, async (req, res, next) => {
   try {
-    const item = await MenuItem.findByIdAndUpdate(req.params.id, pick(req.body), { new: true, runValidators: true });
+    const item = await MenuItem.findByIdAndUpdate(req.params.id, pick(req.body), { returnDocument: 'after', runValidators: true });
     if (!item) throw new HttpError(404, 'Item not found');
     res.json(item);
   } catch (e) {
@@ -63,3 +63,5 @@ router.delete('/:id', staff, async (req, res, next) => {
 });
 
 module.exports = router;
+
+

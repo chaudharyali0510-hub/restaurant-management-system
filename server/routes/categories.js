@@ -25,7 +25,7 @@ router.post('/', staff, async (req, res, next) => {
 
 router.put('/:id', staff, async (req, res, next) => {
   try {
-    const c = await Category.findByIdAndUpdate(req.params.id, pick(req.body), { new: true, runValidators: true });
+    const c = await Category.findByIdAndUpdate(req.params.id, pick(req.body), { returnDocument: 'after', runValidators: true });
     if (!c) throw new HttpError(404, 'Category not found');
     res.json(c);
   } catch (e) {
@@ -45,3 +45,4 @@ router.delete('/:id', staff, async (req, res, next) => {
 });
 
 module.exports = router;
+

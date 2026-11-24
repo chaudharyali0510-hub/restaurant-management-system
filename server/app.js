@@ -17,9 +17,13 @@ app.use('/api/orders', require('./routes/orders'));
 app.use('/api/settings', require('./routes/settings'));
 app.use('/api/tables', require('./routes/tables'));
 app.use('/api/kitchen', require('./routes/kitchen'));
+app.use('/api/inventory', require('./routes/inventory'));
+app.use('/api/customers', require('./routes/customers'));
+app.use('/api/employees', require('./routes/employees'));
 
 app.use(notFound);
 app.use(errorHandler);
 module.exports = app;
+
 
 

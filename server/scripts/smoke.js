@@ -125,11 +125,50 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   ok('admin view reflects kitchen status', r.body.status === 'ready');
   r = await call('GET', `/orders/track/${r.body.reference}`);
   ok('customer tracking reflects kitchen status', r.body.status === 'ready');
+  // ---- Day 11: inventory, customers, employees ----
+  r = await call('POST', '/inventory', { name: 'Chicken', unit: 'kg', quantity: 5, reorderThreshold: 2 }, admin);
+  ok('create ingredient', r.status === 201 && r.body.lowStock === false);
+  const chicken = r.body._id;
+  r = await call('POST', '/inventory', { name: 'Chicken' }, admin);
+  ok('duplicate ingredient rejected', r.status === 409);
+  r = await call('GET', '/inventory', null, posToken);
+  ok('cashier cannot see inventory (403)', r.status === 403);
+  r = await call('PUT', `/menu/${karahi._id}`, { ingredients: [{ ingredient: chicken, quantity: 1.5 }] }, admin);
+  ok('link ingredient to menu item', r.status === 200 && r.body.ingredients.length === 1);
+  r = await call('POST', '/orders/pos', { orderType: 'takeaway', items: [{ menuItem: karahi._id, quantity: 2 }] }, posToken);
+  const sid = r.body._id;
+  r = await call('PATCH', `/kitchen/orders/${sid}/status`, { status: 'preparing' }, kitchen);
+  r = await call('GET', '/inventory', null, admin);
+  ok('stock deducted when preparation starts (5 - 3 = 2, low)', r.body.items[0].quantity === 2 && r.body.summary.lowStock === 1);
+  await call('PATCH', `/kitchen/orders/${sid}/status`, { status: 'ready' }, kitchen);
+  await call('PUT', `/orders/${sid}`, { status: 'completed' }, admin);
+  r = await call('GET', '/inventory', null, admin);
+  ok('stock not deducted twice', r.body.items[0].quantity === 2);
+  r = await call('POST', `/inventory/${chicken}/adjust`, { delta: -10 }, admin);
+  ok('cannot adjust below zero', r.status === 400);
+  r = await call('POST', `/inventory/${chicken}/adjust`, { delta: 8 }, admin);
+  ok('restock adjusts quantity', r.body.quantity === 10);
+  r = await call('GET', '/customers?q=3001234', null, admin);
+  ok('customer auto-created with stats', r.status === 200 && r.body.length === 1 && r.body[0].orders >= 1 && r.body[0].totalSpent >= 3600);
+  r = await call('GET', `/customers/${r.body[0]._id}`, null, posToken);
+  ok('customer history for cashier', r.status === 200 && r.body.history.length >= 1);
+  r = await call('GET', '/customers', null, kitchen);
+  ok('kitchen cannot view customers (403)', r.status === 403);
+  r = await call('POST', '/employees', { name: 'Waiter A', email: 'w@x.com', password: 'password123', role: 'waiter', position: 'Head waiter', phone: '0300' }, admin);
+  ok('admin creates employee profile', r.status === 201 && r.body.position === 'Head waiter');
+  const empId = r.body._id;
+  r = await call('PUT', `/employees/${empId}`, { isActive: false }, admin);
+  ok('deactivate employee', r.body.isActive === false);
+  r = await call('POST', '/auth/login', { email: 'w@x.com', password: 'password123' });
+  ok('deactivated employee cannot log in', r.status === 401);
+  r = await call('PUT', `/employees/${empId}`, { role: 'admin' }, posToken);
+  ok('non-admin cannot change roles (403)', r.status === 403);
   console.log(`\nAll ${n} checks passed`);
   server.close();
   await mongoose.connection.dropDatabase();
   await mongoose.disconnect();
 })().catch((e) => { console.error('FAIL:', e.message); process.exit(1); });
+
 
 
 

@@ -10,6 +10,9 @@ const userSchema = new mongoose.Schema(
     password: { type: String, required: true, minlength: 8, select: false },
     role: { type: String, enum: ROLES, required: true },
     phone: { type: String, trim: true },
+    position: { type: String, trim: true },
+    hireDate: { type: Date },
+    notes: { type: String, trim: true },
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true }
@@ -33,3 +36,4 @@ userSchema.set('toJSON', {
 
 module.exports = mongoose.model('User', userSchema);
 module.exports.ROLES = ROLES;
+

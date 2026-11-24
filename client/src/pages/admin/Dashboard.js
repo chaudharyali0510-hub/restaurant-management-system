@@ -5,6 +5,8 @@ import MenuPanel from './MenuPanel';
 import PosPanel from './PosPanel';
 import TablesPanel from './TablesPanel';
 import KitchenPanel from './KitchenPanel';
+import InventoryPanel from './InventoryPanel';
+import CustomersPanel from './CustomersPanel';
 import StaffPanel from './StaffPanel';
 
 export default function Dashboard() {
@@ -13,8 +15,9 @@ export default function Dashboard() {
   const tabs = [];
   if (['admin', 'manager', 'cashier', 'waiter'].includes(role)) tabs.push('Orders', 'POS', 'Tables');
   if (['admin', 'manager', 'kitchen'].includes(role)) tabs.push('Kitchen');
-  if (['admin', 'manager'].includes(role)) tabs.push('Menu');
-  if (role === 'admin') tabs.push('Staff');
+  if (['admin', 'manager'].includes(role)) tabs.push('Menu', 'Inventory');
+  if (['admin', 'manager', 'cashier'].includes(role)) tabs.push('Customers');
+  if (['admin', 'manager'].includes(role)) tabs.push('Staff');
   const [tab, setTab] = useState(tabs[0]);
 
   return (
@@ -31,8 +34,9 @@ export default function Dashboard() {
       {tab === 'Tables' && <TablesPanel />}
       {tab === 'Kitchen' && <KitchenPanel />}
       {tab === 'Menu' && <MenuPanel />}
+      {tab === 'Inventory' && <InventoryPanel />}
+      {tab === 'Customers' && <CustomersPanel />}
       {tab === 'Staff' && <StaffPanel />}
     </>
   );
 }
-

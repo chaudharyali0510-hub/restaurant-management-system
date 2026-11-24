@@ -6,6 +6,7 @@ const MenuItem = require('../models/MenuItem');
 const Settings = require('../models/Settings');
 const Table = require('../models/Table');
 const User = require('../models/User');
+const { upsertCustomer, deductStock } = require('../utils/services');
 const { protect, authorize } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
 
@@ -52,6 +53,7 @@ router.post('/', placeLimiter, async (req, res, next) => {
       subtotal,
       total,
     });
+    await upsertCustomer(order.customer);
     res.status(201).json({ reference: order.reference, total: order.total, status: order.status });
   } catch (e) {
     next(e);
@@ -111,6 +113,7 @@ router.post('/pos', staff, async (req, res, next) => {
       table.currentOrder = order._id;
       await table.save();
     }
+    await upsertCustomer(order.customer);
     res.status(201).json(order);
   } catch (e) {
     next(e);
@@ -206,6 +209,7 @@ router.put('/:id', staff, async (req, res, next) => {
     if (o.table && ['completed', 'cancelled'].includes(o.status)) {
       await Table.updateOne({ _id: o.table, currentOrder: o._id }, { status: 'available', currentOrder: null });
     }
+    if (['preparing', 'ready', 'completed'].includes(o.status)) await deductStock(o);
     res.json(o);
   } catch (e) {
     next(e);
@@ -213,4 +217,5 @@ router.put('/:id', staff, async (req, res, next) => {
 });
 
 module.exports = router;
+
 
