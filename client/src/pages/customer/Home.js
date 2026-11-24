@@ -11,8 +11,9 @@ export default function Home() {
   const [active, setActive] = useState('all');
   const [error, setError] = useState('');
   const { add } = useCart();
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const nav = useNavigate();
+  const isStaff = Boolean(user && user.role !== 'customer');
 
   useEffect(() => {
     Promise.all([api('/settings'), api('/categories'), api('/menu')])
@@ -24,7 +25,7 @@ export default function Home() {
 
   const handleAdd = (item) => {
     if (!token) {
-      nav('/customer-login', { state: { from: '/', message: 'Please log in or create an account before adding items to your cart.' } });
+      nav('/login', { state: { from: '/', message: 'Please log in or create an account before adding items to your cart.' } });
       return;
     }
     add(item);
@@ -44,7 +45,7 @@ export default function Home() {
       {!token && (
         <div className="panel row">
           <span>Please log in to add items to your cart and place an order.</span>
-          <Link to="/customer-login"><button className="sm">Login / Sign up</button></Link>
+          <Link to="/login"><button className="sm">Login / Sign up</button></Link>
         </div>
       )}
       {error && <p className="error">{error}</p>}
@@ -62,7 +63,9 @@ export default function Home() {
             <p className="muted">{i.description}</p>
             <div className="row">
               <strong>Rs. {i.price}</strong>
-              <button onClick={() => handleAdd(i)}>{token ? 'Add to cart' : 'Log in to order'}</button>
+              {!isStaff && (
+                <button onClick={() => handleAdd(i)}>{token ? 'Add to cart' : 'Log in to order'}</button>
+              )}
             </div>
           </div>
         ))}
