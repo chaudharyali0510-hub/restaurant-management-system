@@ -1,0 +1,49 @@
+import { useEffect, useState, useCallback } from 'react';
+import { api } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
+
+const COLS = [
+  { status: 'confirmed', title: 'Received', next: 'preparing', label: 'Start preparing' },
+  { status: 'preparing', title: 'Preparing', next: 'ready', label: 'Mark ready' },
+  { status: 'ready', title: 'Ready', next: null },
+];
+
+export default function KitchenPanel() {
+  const { token } = useAuth();
+  const [orders, setOrders] = useState([]);
+  const [error, setError] = useState('');
+
+  const load = useCallback(() => api('/kitchen/orders', { token }).then(setOrders).catch((e) => setError(e.message)), [token]);
+  useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, [load]);
+
+  const move = async (id, status) => {
+    setError('');
+    try { await api(`/kitchen/orders/${id}/status`, { method: 'PATCH', token, body: { status } }); load(); } catch (e) { setError(e.message); }
+  };
+
+  return (
+    <div>
+      {error && <p className="error">{error}</p>}
+      <div className="kitchen">
+        {COLS.map((c) => (
+          <div key={c.status}>
+            <h3>{c.title} ({orders.filter((o) => o.status === c.status).length})</h3>
+            {orders.filter((o) => o.status === c.status).map((o) => (
+              <div className="panel" key={o._id}>
+                <div className="row">
+                  <strong>{o.reference.slice(-6)}</strong>
+                  <span className="badge">{o.source}</span>
+                  <span className="badge">{o.orderType}{o.table ? ` · T${o.table.number}` : ''}</span>
+                </div>
+                <ul>{o.items.map((i, n) => <li key={n}><strong>{i.quantity} x</strong> {i.name}</li>)}</ul>
+                {o.notes && <p className="note">Note: {o.notes}</p>}
+                <p className="muted">{new Date(o.createdAt).toLocaleTimeString()}</p>
+                {c.next && <button onClick={() => move(o._id, c.next)}>{c.label}</button>}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

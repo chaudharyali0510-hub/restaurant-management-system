@@ -104,11 +104,33 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   ok('completing the order frees the table', r.body.find((t) => t._id === t1).status === 'available' && r.body.find((t) => t._id === t1).currentOrder === null);
   r = await call('POST', '/orders/pos', { orderType: 'takeaway', items: [{ menuItem: karahi._id, quantity: 1 }] }, kitchen);
   ok('kitchen cannot use POS (403)', r.status === 403);
+  // ---- Day 10: kitchen ----
+  r = await call('GET', '/kitchen/orders', null, kitchen);
+  ok('kitchen sees only accepted orders, no customer data', r.status === 200 && r.body.every((o) => o.status !== 'pending' && !o.customer && !o.payment));
+  r = await call('GET', '/kitchen/orders', null, posToken);
+  ok('cashier cannot open kitchen queue (403)', r.status === 403);
+  r = await call('POST', '/orders/pos', { orderType: 'takeaway', notes: 'no onions', items: [{ menuItem: karahi._id, quantity: 2 }] }, posToken);
+  const kid = r.body._id;
+  r = await call('GET', '/kitchen/orders', null, kitchen);
+  ok('new POS order appears with notes/source', r.body.some((o) => o._id === kid && o.notes === 'no onions' && o.source === 'pos'));
+  r = await call('PATCH', `/kitchen/orders/${kid}/status`, { status: 'ready' }, kitchen);
+  ok('kitchen cannot skip preparing (409)', r.status === 409);
+  r = await call('PATCH', `/kitchen/orders/${kid}/status`, { status: 'preparing' }, kitchen);
+  ok('received -> preparing', r.status === 200 && r.body.status === 'preparing');
+  r = await call('PATCH', `/kitchen/orders/${kid}/status`, { status: 'ready' }, kitchen);
+  ok('preparing -> ready', r.status === 200 && r.body.status === 'ready');
+  r = await call('PATCH', `/kitchen/orders/${kid}/status`, { status: 'completed' }, kitchen);
+  ok('kitchen cannot complete orders (409)', r.status === 409);
+  r = await call('GET', `/orders/${kid}`, null, admin);
+  ok('admin view reflects kitchen status', r.body.status === 'ready');
+  r = await call('GET', `/orders/track/${r.body.reference}`);
+  ok('customer tracking reflects kitchen status', r.body.status === 'ready');
   console.log(`\nAll ${n} checks passed`);
   server.close();
   await mongoose.connection.dropDatabase();
   await mongoose.disconnect();
 })().catch((e) => { console.error('FAIL:', e.message); process.exit(1); });
+
 
 
 

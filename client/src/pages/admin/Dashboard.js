@@ -4,6 +4,7 @@ import OrdersPanel from './OrdersPanel';
 import MenuPanel from './MenuPanel';
 import PosPanel from './PosPanel';
 import TablesPanel from './TablesPanel';
+import KitchenPanel from './KitchenPanel';
 import StaffPanel from './StaffPanel';
 
 export default function Dashboard() {
@@ -11,6 +12,7 @@ export default function Dashboard() {
   const role = user.role;
   const tabs = [];
   if (['admin', 'manager', 'cashier', 'waiter'].includes(role)) tabs.push('Orders', 'POS', 'Tables');
+  if (['admin', 'manager', 'kitchen'].includes(role)) tabs.push('Kitchen');
   if (['admin', 'manager'].includes(role)) tabs.push('Menu');
   if (role === 'admin') tabs.push('Staff');
   const [tab, setTab] = useState(tabs[0]);
@@ -21,15 +23,16 @@ export default function Dashboard() {
         <h2>{user.name} <span className="badge">{role}</span></h2>
         <button className="sm" onClick={logout}>Log out</button>
       </div>
-      {tabs.length === 0 && <p className="muted">The kitchen display arrives in the next phase (roadmap Day 10).</p>}
       <div className="chips">
         {tabs.map((t) => <button key={t} className={t === tab ? 'chip on' : 'chip'} onClick={() => setTab(t)}>{t}</button>)}
       </div>
       {tab === 'Orders' && <OrdersPanel />}
       {tab === 'POS' && <PosPanel />}
       {tab === 'Tables' && <TablesPanel />}
+      {tab === 'Kitchen' && <KitchenPanel />}
       {tab === 'Menu' && <MenuPanel />}
       {tab === 'Staff' && <StaffPanel />}
     </>
   );
 }
+

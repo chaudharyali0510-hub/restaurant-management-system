@@ -16,8 +16,10 @@ app.use('/api/menu', require('./routes/menu'));
 app.use('/api/orders', require('./routes/orders'));
 app.use('/api/settings', require('./routes/settings'));
 app.use('/api/tables', require('./routes/tables'));
+app.use('/api/kitchen', require('./routes/kitchen'));
 
 app.use(notFound);
 app.use(errorHandler);
 module.exports = app;
+
 

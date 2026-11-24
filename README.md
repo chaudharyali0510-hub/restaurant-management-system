@@ -27,7 +27,7 @@ Test the API: `cd server; npm test` (uses a throwaway DB `rms-smoke-test`).
 | 7 | Integration testing + demo (**50% target**) | Done: browser E2E passed |
 | 8 | POS: dine-in/takeaway, bills, payments, history | API tested (24 checks); POS + Bill UI built, not browser-tested; no item-edit UI yet |
 | 9 | Tables + waiter workflow | API tested (33 checks total); Tables tab + POS table picker built, not browser-tested |
-| 10 | Kitchen display | Pending |
+| 10 | Kitchen display | API tested (42 checks total); Kitchen tab built (auto-refresh 5s), not browser-tested |
 | 11 | Inventory, customers, employees | Pending |
 | 12 | Reports, AI assistant, n8n | Pending |
 | 13 | WhatsApp (live API or labelled prototype) | Pending |
@@ -38,5 +38,6 @@ Test the API: `cd server; npm test` (uses a throwaway DB `rms-smoke-test`).
 
 ## Rules (from the roadmap)
 Server validates prices/availability/permissions; RBAC enforced on backend; one shared order workflow for all channels; AI must use real data with human approval for consequential actions.
+
 
 

@@ -33,3 +33,7 @@ select { appearance: auto; min-width: 0; max-width: 100%; text-overflow: ellipsi
 .row input, .row select { max-width: 100%; }
 .pos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
 .pos-grid button { text-align: left; background: #f3e9e0; color: #222; }
+
+.kitchen { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.note { color: #b00020; font-weight: 600; }
+@media (max-width: 800px) { .kitchen { grid-template-columns: 1fr; } }
