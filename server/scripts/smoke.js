@@ -146,13 +146,18 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   ok('cashier cannot see inventory (403)', r.status === 403);
   r = await call('PUT', `/menu/${karahi._id}`, { ingredients: [{ ingredient: chicken, quantity: 1.5 }] }, admin);
   ok('link ingredient to menu item', r.status === 200 && r.body.ingredients.length === 1);
-  r = await call('POST', '/orders/pos', { orderType: 'takeaway', items: [{ menuItem: karahi._id, quantity: 2 }] }, posToken);
-  const sid = r.body._id;
-  r = await call('PATCH', `/kitchen/orders/${sid}/status`, { status: 'preparing' }, kitchen);
+  // Website order starts pending (no deduction yet), then deducts immediately when confirmed
+  r = await call('POST', '/orders', { customer, orderType: 'pickup', items: [{ menuItem: karahi._id, quantity: 2 }] }, custToken);
+  const pendingRef = r.body.reference;
+  const pendingOrder = (await call('GET', '/orders', null, admin)).body.find((o) => o.reference === pendingRef);
   r = await call('GET', '/inventory', null, admin);
-  ok('stock deducted when preparation starts (5 - 3 = 2, low)', r.body.items[0].quantity === 2 && r.body.summary.lowStock === 1);
-  await call('PATCH', `/kitchen/orders/${sid}/status`, { status: 'ready' }, kitchen);
-  await call('PUT', `/orders/${sid}`, { status: 'completed' }, admin);
+  ok('pending website order does not deduct stock yet', r.body.items[0].quantity === 5);
+  await call('PUT', `/orders/${pendingOrder._id}`, { status: 'confirmed' }, admin);
+  r = await call('GET', '/inventory', null, admin);
+  ok('stock deducted on order confirmation (5 - 3 = 2, low)', r.body.items[0].quantity === 2 && r.body.summary.lowStock === 1);
+  await call('PATCH', `/kitchen/orders/${pendingOrder._id}/status`, { status: 'preparing' }, kitchen);
+  await call('PATCH', `/kitchen/orders/${pendingOrder._id}/status`, { status: 'ready' }, kitchen);
+  await call('PUT', `/orders/${pendingOrder._id}`, { status: 'completed' }, admin);
   r = await call('GET', '/inventory', null, admin);
   ok('stock not deducted twice', r.body.items[0].quantity === 2);
   r = await call('POST', `/inventory/${chicken}/adjust`, { delta: -10 }, admin);

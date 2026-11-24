@@ -16,7 +16,12 @@ router.get('/', async (req, res, next) => {
       filter = {};
     }
     if (req.query.category) filter.category = req.query.category;
-    res.json(await MenuItem.find(filter).populate('category', 'name').sort('name'));
+    res.json(
+      await MenuItem.find(filter)
+        .populate('category', 'name')
+        .populate('ingredients.ingredient', 'name unit')
+        .sort('name')
+    );
   } catch (e) {
     next(e);
   }

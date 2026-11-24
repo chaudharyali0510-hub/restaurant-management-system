@@ -131,6 +131,7 @@ router.post('/pos', staff, async (req, res, next) => {
       await table.save();
     }
     await upsertCustomer(order.customer);
+    await deductStock(order);
     notifyOrder(order, 'order.created');
     res.status(201).json(order);
   } catch (e) {
@@ -233,7 +234,7 @@ router.put('/:id', staff, async (req, res, next) => {
     if (o.table && ['completed', 'cancelled'].includes(o.status)) {
       await Table.updateOne({ _id: o.table, currentOrder: o._id }, { status: 'available', currentOrder: null });
     }
-    if (['preparing', 'ready', 'completed'].includes(o.status)) await deductStock(o);
+    if (['confirmed', 'preparing', 'ready', 'completed'].includes(o.status)) await deductStock(o);
     res.json(o);
   } catch (e) {
     next(e);

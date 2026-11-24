@@ -894,3 +894,50 @@ button.gold:hover:not(:disabled) {
   .order-actions { flex-direction: column; align-items: stretch; }
   .order-control { min-width: 0; width: 100%; }
 }
+
+/* Menu Ingredients Table */
+.ing-section {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.ing-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 6px;
+  background: var(--cream);
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+.ing-table th,
+.ing-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.ing-table th {
+  background: rgba(7, 91, 70, 0.08);
+  color: var(--forest);
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.ing-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.ing-table input,
+.ing-table select {
+  margin-top: 0;
+}
