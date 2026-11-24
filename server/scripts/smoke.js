@@ -174,6 +174,32 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   ok('deactivated employee cannot log in', r.status === 401);
   r = await call('PUT', `/employees/${empId}`, { role: 'admin' }, posToken);
   ok('non-admin cannot change roles (403)', r.status === 403);
+  // Waiter cannot see website orders; Manager staff is read-only + request workflow
+  await call('PUT', `/employees/${empId}`, { isActive: true }, admin);
+  const waiterToken = (await call('POST', '/auth/login', { email: 'w@x.com', password: 'password123' })).body.token;
+  r = await call('GET', '/orders', null, waiterToken);
+  ok('waiter does not see website orders', r.status === 200 && r.body.every((o) => o.source !== 'website'));
+  const webOrder = (await call('GET', '/orders?source=website', null, admin)).body[0];
+  r = await call('GET', `/orders/${webOrder._id}`, null, waiterToken);
+  ok('waiter blocked from website order by id (403)', r.status === 403);
+  await call('POST', '/employees', { name: 'Mgr', email: 'm@x.com', password: 'password123', role: 'manager' }, admin);
+  const mgrToken = (await call('POST', '/auth/login', { email: 'm@x.com', password: 'password123' })).body.token;
+  r = await call('POST', '/employees', { name: 'No', email: 'no@x.com', password: 'password123', role: 'waiter' }, mgrToken);
+  ok('manager cannot directly create staff (403)', r.status === 403);
+  r = await call('DELETE', `/employees/${empId}`, null, mgrToken);
+  ok('manager cannot directly delete staff (403)', r.status === 403);
+  r = await call('POST', '/employees/requests', { action: 'add', payload: { name: 'New Waiter', email: 'nw@x.com', role: 'waiter' }, reason: 'Busy weekend' }, mgrToken);
+  ok('manager submits staff add request', r.status === 201 && r.body.status === 'pending');
+  const reqId = r.body._id;
+  r = await call('PATCH', `/employees/requests/${reqId}`, { decision: 'approved', password: 'password123' }, mgrToken);
+  ok('manager cannot approve own request (403)', r.status === 403);
+  r = await call('PATCH', `/employees/requests/${reqId}`, { decision: 'approved', password: 'password123', reviewNote: 'Agreed' }, admin);
+  ok('admin approves request and creates employee', r.status === 200 && r.body.status === 'approved');
+  r = await call('POST', '/auth/login', { email: 'nw@x.com', password: 'password123' });
+  ok('approved employee can log in', r.status === 200 && r.body.user.role === 'waiter');
+  const nwId = r.body.user._id;
+  r = await call('DELETE', `/employees/${nwId}`, null, admin);
+  ok('admin can delete staff directly', r.status === 200);
   // ---- Day 12: reports, AI stub, n8n webhook ----
   r = await call('GET', '/reports/sales', null, admin);
   ok('sales report returns real totals', r.status === 200 && r.body.orders >= 4 && r.body.revenue >= 16200 && Array.isArray(r.body.byDay));

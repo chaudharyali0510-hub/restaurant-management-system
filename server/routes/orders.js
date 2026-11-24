@@ -143,6 +143,7 @@ router.put('/:id/items', staff, async (req, res, next) => {
   try {
     const o = await Order.findById(req.params.id);
     if (!o) throw new HttpError(404, 'Order not found');
+    if (req.user.role === 'waiter' && o.source === 'website') throw new HttpError(403, 'Waiters cannot access website orders');
     if (!['pending', 'confirmed'].includes(o.status)) throw new HttpError(409, 'Order can no longer be edited');
     if (o.payment.status === 'paid') throw new HttpError(409, 'Paid orders cannot be edited');
     const fee = (o.total || 0) - (o.subtotal || 0); // keep any delivery fee captured at order time
@@ -161,6 +162,7 @@ router.get('/:id/bill', staff, async (req, res, next) => {
   try {
     const o = await Order.findById(req.params.id);
     if (!o) throw new HttpError(404, 'Order not found');
+    if (req.user.role === 'waiter' && o.source === 'website') throw new HttpError(403, 'Waiters cannot access website orders');
     const settings = await Settings.get();
     res.json({
       restaurant: { name: settings.name, address: settings.address, phone: settings.phone },
@@ -193,6 +195,8 @@ router.get('/', staff, async (req, res, next) => {
     const filter = {};
     if (req.query.status) filter.status = req.query.status;
     if (req.query.source) filter.source = req.query.source;
+    // Waiters only handle in-house POS orders, never website orders.
+    if (req.user.role === 'waiter') filter.source = 'pos';
     res.json(await Order.find(filter).populate('table', 'number').populate('waiter', 'name').sort('-createdAt').limit(200));
   } catch (e) {
     next(e);
@@ -203,6 +207,7 @@ router.get('/:id', staff, async (req, res, next) => {
   try {
     const o = await Order.findById(req.params.id);
     if (!o) throw new HttpError(404, 'Order not found');
+    if (req.user.role === 'waiter' && o.source === 'website') throw new HttpError(403, 'Waiters cannot access website orders');
     res.json(o);
   } catch (e) {
     next(e);
@@ -214,6 +219,7 @@ router.put('/:id', staff, async (req, res, next) => {
   try {
     const o = await Order.findById(req.params.id);
     if (!o) throw new HttpError(404, 'Order not found');
+    if (req.user.role === 'waiter' && o.source === 'website') throw new HttpError(403, 'Waiters cannot access website orders');
     if (req.body.status) {
       if (!Order.STATUSES.includes(req.body.status)) throw new HttpError(400, 'Invalid status');
       o.status = req.body.status;
