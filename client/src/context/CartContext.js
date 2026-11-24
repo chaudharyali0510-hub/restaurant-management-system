@@ -1,39 +1,48 @@
-import { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { createContext, useContext, useState, useEffect } from 'react';
 import { useAuth } from './AuthContext';
 
 const CartContext = createContext(null);
 export const useCart = () => useContext(CartContext);
 
+const keyFor = (uid) => (uid ? `cart_${uid}` : null);
+
 export function CartProvider({ children }) {
   const { user } = useAuth();
-  const [items, setItems] = useState(() => (user ? JSON.parse(localStorage.getItem('cart') || '[]') : []));
-  const prevUserId = useRef(user?._id || null);
+  const uid = user?._id || null;
+  const [items, setItems] = useState(() => {
+    const k = keyFor(uid);
+    return k ? JSON.parse(localStorage.getItem(k) || '[]') : [];
+  });
 
-  // Clear cart automatically whenever a customer logs out or switches accounts.
+  // Load this user's saved cart on login; keep it persisted in localStorage across logouts.
   useEffect(() => {
-    const uid = user?._id || null;
-    if (!uid || (prevUserId.current && prevUserId.current !== uid)) {
-      setItems([]);
-      localStorage.removeItem('cart');
-    }
-    prevUserId.current = uid;
-  }, [user]);
+    const k = keyFor(uid);
+    if (k) setItems(JSON.parse(localStorage.getItem(k) || '[]'));
+    else setItems([]);
+  }, [uid]);
 
-  useEffect(() => {
-    if (user) localStorage.setItem('cart', JSON.stringify(items));
-    else localStorage.removeItem('cart');
-  }, [items, user]);
+  const persist = (next) => {
+    const k = keyFor(uid);
+    if (k) localStorage.setItem(k, JSON.stringify(next));
+  };
+
+  const update = (fn) =>
+    setItems((cur) => {
+      const next = fn(cur);
+      persist(next);
+      return next;
+    });
 
   const add = (item) =>
-    setItems((cur) => {
+    update((cur) => {
       const found = cur.find((i) => i._id === item._id);
       if (found) return cur.map((i) => (i._id === item._id ? { ...i, quantity: i.quantity + 1 } : i));
       return [...cur, { _id: item._id, name: item.name, price: item.price, quantity: 1 }];
     });
   const setQty = (id, q) =>
-    setItems((cur) => (q < 1 ? cur.filter((i) => i._id !== id) : cur.map((i) => (i._id === id ? { ...i, quantity: q } : i))));
-  const remove = (id) => setItems((cur) => cur.filter((i) => i._id !== id));
-  const clear = () => { setItems([]); localStorage.removeItem('cart'); };
+    update((cur) => (q < 1 ? cur.filter((i) => i._id !== id) : cur.map((i) => (i._id === id ? { ...i, quantity: q } : i))));
+  const remove = (id) => update((cur) => cur.filter((i) => i._id !== id));
+  const clear = () => update(() => []);
   const subtotal = items.reduce((s, i) => s + i.price * i.quantity, 0);
   const count = items.reduce((s, i) => s + i.quantity, 0);
 

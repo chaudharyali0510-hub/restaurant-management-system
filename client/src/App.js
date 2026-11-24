@@ -25,12 +25,11 @@ function CustomerProtected({ children }) {
 
 export default function App() {
   const { user, logout } = useAuth();
-  const { count, clear } = useCart();
+  const { count } = useCart();
   const nav = useNavigate();
   const isStaff = Boolean(user && user.role !== 'customer');
 
   const handleLogout = () => {
-    clear();
     logout();
     nav('/');
   };
