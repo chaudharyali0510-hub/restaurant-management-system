@@ -3,8 +3,8 @@ const mongoose = require('mongoose');
 // Single-document collection: restaurantSettings
 const settingsSchema = new mongoose.Schema(
   {
-    name: { type: String, default: 'My Restaurant' },
-    tagline: String,
+    name: { type: String, default: 'Bazm بزم' },
+    tagline: { type: String, default: 'A gathering of heritage flavors & warm hospitality' },
     logo: String,
     phone: String,
     email: String,

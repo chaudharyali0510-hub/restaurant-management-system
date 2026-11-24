@@ -31,21 +31,34 @@ export default function Home() {
     add(item);
   };
 
+  const title = settings?.name || 'Bazm بزم';
+  const hasUrdu = title.includes('بزم');
+
   return (
     <>
-      {settings && (
-        <header className="hero">
-          <h1>{settings.name}</h1>
-          {settings.tagline && <p>{settings.tagline}</p>}
-          <p className="muted">
+      <header className="hero">
+        <h1>
+          {hasUrdu ? (
+            <>
+              {title.replace('بزم', '').trim()}
+              <span className="urdu-hero">بزم</span>
+            </>
+          ) : (
+            title
+          )}
+        </h1>
+        <div className="hero-divider" />
+        <p>{settings?.tagline || 'A gathering of heritage flavors & warm hospitality'}</p>
+        {settings && (
+          <p className="hero-meta">
             {[settings.address, settings.phone, settings.openingHours].filter(Boolean).join(' · ')}
           </p>
-        </header>
-      )}
+        )}
+      </header>
       {!token && (
-        <div className="panel row">
+        <div className="panel notice-banner row">
           <span>Please log in to add items to your cart and place an order.</span>
-          <Link to="/login"><button className="sm">Login / Sign up</button></Link>
+          <Link to="/login"><button className="sm gold">Login / Sign up</button></Link>
         </div>
       )}
       {error && <p className="error">{error}</p>}
@@ -62,7 +75,7 @@ export default function Home() {
             <h3>{i.name}</h3>
             <p className="muted">{i.description}</p>
             <div className="row">
-              <strong>Rs. {i.price}</strong>
+              <strong className="price">Rs. {i.price}</strong>
               {!isStaff && (
                 <button onClick={() => handleAdd(i)}>{token ? 'Add to cart' : 'Log in to order'}</button>
               )}

@@ -35,9 +35,11 @@ export default function App() {
   };
 
   return (
-    <>
+    <div className="app-shell">
       <nav className="nav">
-        <Link to="/" className="brand">Restaurant</Link>
+        <Link to="/" className="brand">
+          Bazm <span className="urdu">بزم</span>
+        </Link>
         <Link to="/track">Track order</Link>
         {!isStaff && <Link to="/checkout">Cart ({user ? count : 0})</Link>}
         {user ? (
@@ -45,8 +47,8 @@ export default function App() {
             <Link to="/staff">Staff</Link>
           ) : (
             <>
-              <span style={{ color: '#fff', fontSize: '.9rem' }}>{user.name}</span>
-              <button className="sm" onClick={handleLogout} style={{ background: 'rgba(255,255,255,.2)' }}>Log out</button>
+              <span className="nav-user">{user.name}</span>
+              <button className="sm nav-logout" onClick={handleLogout}>Log out</button>
             </>
           )
         ) : (
@@ -64,6 +66,9 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
-    </>
+      <footer className="footer">
+        <strong>Bazm</strong> <span className="urdu">بزم</span> · Crafted with warmth &amp; tradition
+      </footer>
+    </div>
   );
 }
