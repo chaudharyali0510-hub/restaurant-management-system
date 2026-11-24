@@ -38,6 +38,8 @@ export default function OrdersPanel() {
             <strong>{o.reference}</strong>
             <span className="badge">{o.source}</span>
             <span className="badge">{o.orderType}</span>
+            {o.table && <span className="badge">Table {o.table.number}</span>}
+            {o.waiter && <span className="badge">Waiter: {o.waiter.name}</span>}
             <span>Rs. {o.total}</span>
           </div>
           <p>{o.customer.name} · {o.customer.phone}{o.customer.address ? ` · ${o.customer.address}` : ''}</p>
@@ -63,3 +65,4 @@ export default function OrdersPanel() {
     </div>
   );
 }
+

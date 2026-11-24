@@ -69,9 +69,28 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   await call('PATCH', `/menu/${burger._id}/availability`, null, admin);
   r = await call('POST', '/orders/pos', { orderType: 'website', items: [{ menuItem: karahi._id, quantity: 1 }] }, posToken);
   ok('POS rejects bad orderType', r.status === 400);
-  r = await call('POST', '/orders/pos', { orderType: 'dine-in', items: [{ menuItem: karahi._id, quantity: 1 }, { menuItem: burger._id, quantity: 2 }] }, posToken);
+  r = await call('POST', '/tables', { number: 1, seats: 4 }, admin);
+  ok('manager/admin creates table', r.status === 201);
+  const t1 = r.body._id;
+  r = await call('POST', '/tables', { number: 2, seats: 2 }, admin);
+  const t2 = r.body._id;
+  r = await call('POST', '/tables', { number: 1 }, admin);
+  ok('duplicate table number rejected', r.status === 409);
+  r = await call('POST', '/tables', { number: 9 }, kitchen);
+  ok('kitchen cannot create table (403)', r.status === 403);
+  r = await call('POST', '/orders/pos', { orderType: 'dine-in', items: [{ menuItem: karahi._id, quantity: 1 }] }, posToken);
+  ok('dine-in needs a table', r.status === 400);
+  r = await call('POST', '/orders/pos', { orderType: 'dine-in', table: t1, items: [{ menuItem: karahi._id, quantity: 1 }, { menuItem: burger._id, quantity: 2 }] }, posToken);
   ok('POS dine-in order created w/o customer', r.status === 201 && r.body.source === 'pos' && r.body.total === 3700);
   const posId = r.body._id;
+  r = await call('GET', '/tables', null, posToken);
+  ok('table 1 now occupied by the order', r.body.find((t) => t._id === t1).status === 'occupied');
+  r = await call('POST', '/orders/pos', { orderType: 'dine-in', table: t1, items: [{ menuItem: karahi._id, quantity: 1 }] }, posToken);
+  ok('occupied table rejected (409)', r.status === 409);
+  r = await call('PATCH', `/tables/${t1}/status`, { status: 'reserved' }, posToken);
+  ok('occupied table cannot be reserved manually', r.status === 409);
+  r = await call('PATCH', `/tables/${t2}/status`, { status: 'reserved' }, posToken);
+  ok('cashier/waiter can reserve free table', r.status === 200 && r.body.status === 'reserved');
   r = await call('PUT', `/orders/${posId}/items`, { items: [{ menuItem: karahi._id, quantity: 3 }] }, posToken);
   ok('edit items recalculates total', r.status === 200 && r.body.total === 5400);
   r = await call('GET', `/orders/${posId}/bill`, null, posToken);
@@ -80,6 +99,9 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   ok('cashier records payment', r.status === 200 && r.body.payment.status === 'paid');
   r = await call('PUT', `/orders/${posId}/items`, { items: [{ menuItem: karahi._id, quantity: 1 }] }, posToken);
   ok('paid order cannot be edited', r.status === 409);
+  r = await call('PUT', `/orders/${posId}`, { status: 'completed' }, posToken);
+  r = await call('GET', '/tables', null, posToken);
+  ok('completing the order frees the table', r.body.find((t) => t._id === t1).status === 'available' && r.body.find((t) => t._id === t1).currentOrder === null);
   r = await call('POST', '/orders/pos', { orderType: 'takeaway', items: [{ menuItem: karahi._id, quantity: 1 }] }, kitchen);
   ok('kitchen cannot use POS (403)', r.status === 403);
   console.log(`\nAll ${n} checks passed`);
@@ -87,6 +109,7 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   await mongoose.connection.dropDatabase();
   await mongoose.disconnect();
 })().catch((e) => { console.error('FAIL:', e.message); process.exit(1); });
+
 
 
 

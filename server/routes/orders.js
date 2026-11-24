@@ -4,6 +4,8 @@ const rateLimit = require('express-rate-limit');
 const Order = require('../models/Order');
 const MenuItem = require('../models/MenuItem');
 const Settings = require('../models/Settings');
+const Table = require('../models/Table');
+const User = require('../models/User');
 const { protect, authorize } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
 
@@ -77,10 +79,24 @@ router.post('/pos', staff, async (req, res, next) => {
     const { orderType, items, notes, customer = {} } = req.body;
     if (!['dine-in', 'takeaway'].includes(orderType)) throw new HttpError(400, 'orderType must be dine-in or takeaway');
     const lines = await priceLines(items);
+    let table = null;
+    if (orderType === 'dine-in') {
+      table = await Table.findById(req.body.table).catch(() => null);
+      if (!table) throw new HttpError(400, 'A valid table is required for dine-in orders');
+      if (table.status === 'occupied') throw new HttpError(409, 'Table is already occupied');
+    }
+    let waiter = req.user.role === 'waiter' ? req.user._id : undefined;
+    if (req.body.waiter && req.user.role !== 'waiter') {
+      const w = await User.findOne({ _id: req.body.waiter, role: 'waiter', isActive: true }).catch(() => null);
+      if (!w) throw new HttpError(400, 'Invalid waiter');
+      waiter = w._id;
+    }
     const subtotal = lines.reduce((s, l) => s + l.price * l.quantity, 0);
     const order = await Order.create({
       reference: makeReference(),
       source: 'pos',
+      table: table ? table._id : undefined,
+      waiter,
       orderType,
       customer: { name: customer.name, phone: customer.phone },
       items: lines,
@@ -90,6 +106,11 @@ router.post('/pos', staff, async (req, res, next) => {
       status: 'confirmed',
       createdBy: req.user._id,
     });
+    if (table) {
+      table.status = 'occupied';
+      table.currentOrder = order._id;
+      await table.save();
+    }
     res.status(201).json(order);
   } catch (e) {
     next(e);
@@ -151,7 +172,7 @@ router.get('/', staff, async (req, res, next) => {
     const filter = {};
     if (req.query.status) filter.status = req.query.status;
     if (req.query.source) filter.source = req.query.source;
-    res.json(await Order.find(filter).sort('-createdAt').limit(200));
+    res.json(await Order.find(filter).populate('table', 'number').populate('waiter', 'name').sort('-createdAt').limit(200));
   } catch (e) {
     next(e);
   }
@@ -182,6 +203,9 @@ router.put('/:id', staff, async (req, res, next) => {
       if (req.body.payment.status) o.payment.status = req.body.payment.status;
     }
     await o.save();
+    if (o.table && ['completed', 'cancelled'].includes(o.status)) {
+      await Table.updateOne({ _id: o.table, currentOrder: o._id }, { status: 'available', currentOrder: null });
+    }
     res.json(o);
   } catch (e) {
     next(e);
@@ -189,3 +213,4 @@ router.put('/:id', staff, async (req, res, next) => {
 });
 
 module.exports = router;
+

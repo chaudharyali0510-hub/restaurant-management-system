@@ -21,6 +21,8 @@ const orderSchema = new mongoose.Schema(
       },
     ],
     notes: { type: String, trim: true },
+    table: { type: mongoose.Schema.Types.ObjectId, ref: 'Table' },
+    waiter: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     subtotal: Number,
     total: Number,
@@ -35,4 +37,5 @@ const orderSchema = new mongoose.Schema(
 
 module.exports = mongoose.model('Order', orderSchema);
 module.exports.STATUSES = STATUSES;
+
 

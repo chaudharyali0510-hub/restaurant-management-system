@@ -3,13 +3,14 @@ import { useAuth } from '../../context/AuthContext';
 import OrdersPanel from './OrdersPanel';
 import MenuPanel from './MenuPanel';
 import PosPanel from './PosPanel';
+import TablesPanel from './TablesPanel';
 import StaffPanel from './StaffPanel';
 
 export default function Dashboard() {
   const { user, logout } = useAuth();
   const role = user.role;
   const tabs = [];
-  if (['admin', 'manager', 'cashier', 'waiter'].includes(role)) tabs.push('Orders', 'POS');
+  if (['admin', 'manager', 'cashier', 'waiter'].includes(role)) tabs.push('Orders', 'POS', 'Tables');
   if (['admin', 'manager'].includes(role)) tabs.push('Menu');
   if (role === 'admin') tabs.push('Staff');
   const [tab, setTab] = useState(tabs[0]);
@@ -26,6 +27,7 @@ export default function Dashboard() {
       </div>
       {tab === 'Orders' && <OrdersPanel />}
       {tab === 'POS' && <PosPanel />}
+      {tab === 'Tables' && <TablesPanel />}
       {tab === 'Menu' && <MenuPanel />}
       {tab === 'Staff' && <StaffPanel />}
     </>
