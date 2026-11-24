@@ -7,6 +7,7 @@ const Settings = require('../models/Settings');
 const Table = require('../models/Table');
 const User = require('../models/User');
 const { upsertCustomer, deductStock } = require('../utils/services');
+const { notifyOrder } = require('../integrations/n8n/notify');
 const { protect, authorize } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
 
@@ -54,6 +55,7 @@ router.post('/', placeLimiter, async (req, res, next) => {
       total,
     });
     await upsertCustomer(order.customer);
+    notifyOrder(order, 'order.created');
     res.status(201).json({ reference: order.reference, total: order.total, status: order.status });
   } catch (e) {
     next(e);
@@ -114,6 +116,7 @@ router.post('/pos', staff, async (req, res, next) => {
       await table.save();
     }
     await upsertCustomer(order.customer);
+    notifyOrder(order, 'order.created');
     res.status(201).json(order);
   } catch (e) {
     next(e);

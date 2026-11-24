@@ -1,0 +1,45 @@
+{
+  "name": "RMS - New order notification",
+  "nodes": [
+    {
+      "parameters": { "httpMethod": "POST", "path": "rms-order", "options": {} },
+      "name": "RMS Order Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "rms-order"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "msg",
+              "name": "message",
+              "type": "string",
+              "value": "=New {{ $json.body.source }} {{ $json.body.orderType }} order {{ $json.body.reference }}: {{ $json.body.items.map(i => i.quantity + ' x ' + i.name).join(', ') }} (Rs. {{ $json.body.total }})"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Format message",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {},
+      "name": "Replace with Email / Slack / Telegram node",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [480, 0]
+    }
+  ],
+  "connections": {
+    "RMS Order Webhook": { "main": [[{ "node": "Format message", "type": "main", "index": 0 }]] },
+    "Format message": { "main": [[{ "node": "Replace with Email / Slack / Telegram node", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": {}
+}

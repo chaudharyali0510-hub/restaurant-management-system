@@ -20,6 +20,8 @@ app.use('/api/kitchen', require('./routes/kitchen'));
 app.use('/api/inventory', require('./routes/inventory'));
 app.use('/api/customers', require('./routes/customers'));
 app.use('/api/employees', require('./routes/employees'));
+app.use('/api/reports', require('./routes/reports'));
+app.use('/api/ai', require('./routes/ai'));
 
 app.use(notFound);
 app.use(errorHandler);
