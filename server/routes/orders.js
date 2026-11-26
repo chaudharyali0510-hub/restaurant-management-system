@@ -228,14 +228,17 @@ router.put('/:id', staff, async (req, res, next) => {
     const o = await Order.findById(req.params.id);
     if (!o) throw new HttpError(404, 'Order not found');
     if (req.user.role === 'waiter' && o.source === 'website') throw new HttpError(403, 'Waiters cannot access website orders');
-    if (req.body.status) {
-      if (!Order.STATUSES.includes(req.body.status)) throw new HttpError(400, 'Invalid status');
-      o.status = req.body.status;
-    }
     if (req.body.payment) {
       if (!['admin', 'manager', 'cashier'].includes(req.user.role)) throw new HttpError(403, 'Only cashier/manager can record payments');
       if (req.body.payment.method) o.payment.method = req.body.payment.method;
       if (req.body.payment.status) o.payment.status = req.body.payment.status;
+    }
+    if (req.body.status) {
+      if (!Order.STATUSES.includes(req.body.status)) throw new HttpError(400, 'Invalid status');
+      if (req.body.status === 'completed' && (o.payment.status !== 'paid' || !['cash', 'card'].includes(o.payment.method))) {
+        throw new HttpError(400, 'Select payment method (cash or card) before marking the order completed');
+      }
+      o.status = req.body.status;
     }
     await o.save();
     if (o.table && ['completed', 'cancelled'].includes(o.status)) {

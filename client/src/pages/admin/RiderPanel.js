@@ -7,6 +7,7 @@ export default function RiderPanel() {
   const [rider, setRider] = useState({ isAvailable: true, unavailabilityReason: '', unavailableSince: null });
   const [orders, setOrders] = useState([]);
   const [reason, setReason] = useState('');
+  const [payChoice, setPayChoice] = useState({});
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
 
@@ -42,14 +43,14 @@ export default function RiderPanel() {
     }
   };
 
-  const advance = async (orderId, deliveryStatus) => {
+  const advance = async (orderId, deliveryStatus, paymentMethod) => {
     setError('');
     setMsg('');
     try {
       await api(`/riders/orders/${orderId}/delivery-status`, {
         method: 'PATCH',
         token,
-        body: { deliveryStatus },
+        body: { deliveryStatus, ...(paymentMethod && { paymentMethod }) },
       });
       setMsg(`Order marked as ${deliveryStatus.replace('_', ' ')}.`);
       load();
@@ -139,10 +140,33 @@ export default function RiderPanel() {
               <button onClick={() => advance(o._id, 'picked_up')}>Mark Picked Up</button>
             )}
             {o.deliveryStatus === 'picked_up' && (
-              <button className="gold" onClick={() => advance(o._id, 'delivered')}>Mark Delivered</button>
+              o.payment?.status === 'paid' ? (
+                <button className="gold" onClick={() => advance(o._id, 'delivered')}>Mark Delivered</button>
+              ) : (
+                <div className="row" style={{ width: '100%' }}>
+                  <label className="order-control">
+                    <span>Collect Payment</span>
+                    <select
+                      value={payChoice[o._id] || ''}
+                      onChange={(e) => setPayChoice((p) => ({ ...p, [o._id]: e.target.value }))}
+                    >
+                      <option value="">Select payment method...</option>
+                      <option value="cash">Cash</option>
+                      <option value="card">Card</option>
+                    </select>
+                  </label>
+                  <button
+                    className="gold"
+                    disabled={!payChoice[o._id]}
+                    onClick={() => advance(o._id, 'delivered', payChoice[o._id])}
+                  >
+                    Confirm Payment &amp; Mark Delivered
+                  </button>
+                </div>
+              )
             )}
             {o.deliveryStatus === 'delivered' && (
-              <span className="order-tag tag-source">Delivered</span>
+              <span className="order-tag tag-source">Delivered · Paid ({o.payment?.method})</span>
             )}
           </div>
         </div>

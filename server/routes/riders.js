@@ -146,10 +146,17 @@ router.patch('/orders/:id/delivery-status', protect, authorize('rider'), async (
     if (NEXT_DELIVERY[o.deliveryStatus] !== req.body.deliveryStatus) {
       throw new HttpError(409, `Cannot move delivery from ${o.deliveryStatus} to ${req.body.deliveryStatus}`);
     }
-    o.deliveryStatus = req.body.deliveryStatus;
-    if (o.deliveryStatus === 'delivered' && o.status !== 'cancelled') {
-      o.status = 'completed';
+    if (req.body.deliveryStatus === 'delivered') {
+      if (o.payment.status !== 'paid' || !['cash', 'card'].includes(o.payment.method)) {
+        const pm = req.body.paymentMethod;
+        if (!['cash', 'card'].includes(pm)) {
+          throw new HttpError(400, 'Select payment method (cash or card) before completing delivery');
+        }
+        o.payment = { method: pm, status: 'paid' };
+      }
+      if (o.status !== 'cancelled') o.status = 'completed';
     }
+    o.deliveryStatus = req.body.deliveryStatus;
     await o.save();
     res.json(o);
   } catch (e) {

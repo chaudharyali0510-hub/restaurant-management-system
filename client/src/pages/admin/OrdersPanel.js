@@ -14,7 +14,12 @@ export default function OrdersPanel() {
   const load = useCallback(() => api('/orders', { token }).then(setOrders).catch((e) => setError(e.message)), [token]);
   useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, [load]);
 
-  const update = async (id, body) => {
+  const update = async (id, body, order) => {
+    setError('');
+    if (body.status === 'completed' && order && (order.payment?.status !== 'paid' || !['cash', 'card'].includes(order.payment?.method))) {
+      setError(`Order ${order.reference}: please select a payment method (cash or card) before marking it completed.`);
+      return;
+    }
     try { await api(`/orders/${id}`, { method: 'PUT', token, body }); load(); } catch (e) { setError(e.message); }
   };
 
@@ -62,8 +67,12 @@ export default function OrdersPanel() {
           <div className="order-actions">
             <label className="order-control">
               <span>Status</span>
-              <select value={o.status} onChange={(e) => update(o._id, { status: e.target.value })}>
-                {STATUSES.map((s) => <option key={s}>{s}</option>)}
+              <select value={o.status} onChange={(e) => update(o._id, { status: e.target.value }, o)}>
+                {STATUSES.map((s) => (
+                  <option key={s} value={s} disabled={s === 'completed' && o.payment?.status !== 'paid'}>
+                    {s === 'completed' && o.payment?.status !== 'paid' ? 'completed (select payment first)' : s}
+                  </option>
+                ))}
               </select>
             </label>
 

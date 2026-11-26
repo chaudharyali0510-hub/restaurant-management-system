@@ -157,7 +157,10 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   ok('stock deducted on order confirmation (5 - 3 = 2, low)', r.body.items[0].quantity === 2 && r.body.summary.lowStock === 1);
   await call('PATCH', `/kitchen/orders/${pendingOrder._id}/status`, { status: 'preparing' }, kitchen);
   await call('PATCH', `/kitchen/orders/${pendingOrder._id}/status`, { status: 'ready' }, kitchen);
-  await call('PUT', `/orders/${pendingOrder._id}`, { status: 'completed' }, admin);
+  r = await call('PUT', `/orders/${pendingOrder._id}`, { status: 'completed' }, admin);
+  ok('cannot complete unpaid order (400)', r.status === 400);
+  r = await call('PUT', `/orders/${pendingOrder._id}`, { status: 'completed', payment: { method: 'cash', status: 'paid' } }, admin);
+  ok('order completes once payment is recorded', r.status === 200 && r.body.status === 'completed' && r.body.payment.status === 'paid');
   r = await call('GET', '/inventory', null, admin);
   ok('stock not deducted twice', r.body.items[0].quantity === 2);
   r = await call('POST', `/inventory/${chicken}/adjust`, { delta: -10 }, admin);
@@ -268,7 +271,9 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   r = await call('PATCH', `/riders/orders/${delOrder._id}/delivery-status`, { deliveryStatus: 'picked_up' }, r1Token);
   ok('assigned rider marks picked_up', r.status === 200 && r.body.deliveryStatus === 'picked_up');
   r = await call('PATCH', `/riders/orders/${delOrder._id}/delivery-status`, { deliveryStatus: 'delivered' }, r1Token);
-  ok('assigned rider marks delivered -> completes order', r.status === 200 && r.body.deliveryStatus === 'delivered' && r.body.status === 'completed');
+  ok('rider cannot complete unpaid delivery without payment method (400)', r.status === 400);
+  r = await call('PATCH', `/riders/orders/${delOrder._id}/delivery-status`, { deliveryStatus: 'delivered', paymentMethod: 'cash' }, r1Token);
+  ok('assigned rider records payment & marks delivered -> completes order', r.status === 200 && r.body.deliveryStatus === 'delivered' && r.body.status === 'completed' && r.body.payment.status === 'paid');
   r = await call('GET', '/orders', null, r1Token);
   ok('rider blocked from general staff orders (403)', r.status === 403);
   console.log(`\nAll ${n} checks passed`);
