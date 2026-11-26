@@ -35,7 +35,15 @@ export default function KitchenPanel() {
                   <span className="badge">{o.source}</span>
                   <span className="badge">{o.orderType}{o.table ? ` · T${o.table.number}` : ''}</span>
                 </div>
-                <ul>{o.items.map((i, n) => <li key={n}><strong>{i.quantity} x</strong> {i.name}</li>)}</ul>
+                <ul>
+                  {o.items.map((i, n) => (
+                    <li key={n}>
+                      <strong>{i.quantity} x</strong> {i.name}
+                      {i.portion && <span className="badge" style={{ marginLeft: 6 }}>{i.portion}</span>}
+                      {i.addons?.length > 0 && <div className="muted" style={{ fontSize: '0.84rem' }}>+ {i.addons.join(', ')}</div>}
+                    </li>
+                  ))}
+                </ul>
                 {o.notes && <p className="note">Note: {o.notes}</p>}
                 <p className="muted">{new Date(o.createdAt).toLocaleTimeString()}</p>
                 {c.next && <button onClick={() => move(o._id, c.next)}>{c.label}</button>}

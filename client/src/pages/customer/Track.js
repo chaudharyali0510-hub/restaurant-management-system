@@ -31,7 +31,15 @@ export default function Track() {
       {order && (
         <div>
           <h3>Status: <span className="badge">{order.status}</span></h3>
-          <ul>{order.items.map((i, n) => <li key={n}>{i.quantity} x {i.name}</li>)}</ul>
+          <ul>
+            {order.items.map((i, n) => (
+              <li key={n}>
+                {i.quantity} x {i.name}
+                {i.portion && <span className="badge" style={{ marginLeft: 6 }}>{i.portion}</span>}
+                {i.addons?.length > 0 && <span className="muted"> (+ {i.addons.join(', ')})</span>}
+              </li>
+            ))}
+          </ul>
           <p>Total: Rs. {order.total}</p>
           <p className="muted">Auto-refreshes when you press Check.</p>
         </div>

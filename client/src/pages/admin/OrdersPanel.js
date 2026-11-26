@@ -60,7 +60,13 @@ export default function OrdersPanel() {
             </p>
           )}
           <ul className="order-items">
-            {o.items.map((i, n) => <li key={n}><strong>{i.quantity} &times;</strong> {i.name}</li>)}
+            {o.items.map((i, n) => (
+              <li key={n}>
+                <strong>{i.quantity} &times;</strong> {i.name}
+                {i.portion && <span className="badge" style={{ marginLeft: 6 }}>{i.portion}</span>}
+                {i.addons?.length > 0 && <span className="muted"> (+ {i.addons.join(', ')})</span>}
+              </li>
+            ))}
           </ul>
           {o.notes && <p className="note">Note: {o.notes}</p>}
 

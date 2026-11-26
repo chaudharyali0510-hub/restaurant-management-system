@@ -286,6 +286,32 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   ok('delete empty category', r.status === 200);
   r = await call('DELETE', `/categories/${burger.category._id}`, null, admin);
   ok('cannot delete category with menu items (409)', r.status === 409);
+  // Portion sizes & add-ons (pizza stuffing/toppings, desi karahi sizes)
+  r = await call(
+    'POST',
+    '/menu',
+    {
+      name: 'Fajita Pizza',
+      category: burger.category._id,
+      portions: [
+        { label: 'Small (9")', price: 900 },
+        { label: 'Large (15")', price: 1800 },
+      ],
+      addons: [
+        { group: 'Stuffing', name: 'Cheese Crust', price: 300 },
+        { group: 'Toppings', name: 'Olives', price: 150 },
+      ],
+    },
+    admin
+  );
+  ok('create menu item with portion sizes & add-ons', r.status === 201 && r.body.price === 900 && r.body.portions.length === 2 && r.body.addons.length === 2);
+  const pizza = r.body;
+  r = await call('POST', '/orders', { customer, orderType: 'pickup', items: [{ menuItem: pizza._id, quantity: 1 }] }, custToken);
+  ok('order rejects customizable item without portion (400)', r.status === 400);
+  r = await call('POST', '/orders', { customer, orderType: 'pickup', items: [{ menuItem: pizza._id, portion: 'Large (15")', addons: ['Cheese Crust', 'Olives'], quantity: 2 }] }, custToken);
+  ok('order calculates server-side portion + add-ons price', r.status === 201 && r.body.total === (1800 + 300 + 150) * 2);
+  r = await call('POST', '/orders', { customer, orderType: 'pickup', items: [{ menuItem: pizza._id, portion: 'Large (15")', addons: ['Gold Flakes'], quantity: 1 }] }, custToken);
+  ok('order rejects unknown add-on (400)', r.status === 400);
   console.log(`\nAll ${n} checks passed`);
   server.close();
   await mongoose.connection.dropDatabase();

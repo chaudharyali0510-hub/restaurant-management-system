@@ -130,7 +130,11 @@ export default function RiderPanel() {
           </p>
           <ul className="order-items">
             {o.items.map((i, idx) => (
-              <li key={idx}><strong>{i.quantity} &times;</strong> {i.name}</li>
+              <li key={idx}>
+                <strong>{i.quantity} &times;</strong> {i.name}
+                {i.portion && <span className="badge" style={{ marginLeft: 6 }}>{i.portion}</span>}
+                {i.addons?.length > 0 && <span className="muted"> (+ {i.addons.join(', ')})</span>}
+              </li>
             ))}
           </ul>
           {o.notes && <p className="note">Note: {o.notes}</p>}

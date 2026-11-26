@@ -966,3 +966,71 @@ button.gold:hover:not(:disabled) {
   box-shadow: 0 2px 6px rgba(18, 62, 58, 0.24);
   line-height: 1;
 }
+
+/* Dish Customization Modal (Portions, Stuffing & Toppings) */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(18, 62, 58, 0.58);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+.modal-box {
+  width: 100%;
+  max-width: 520px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 2px solid var(--gold);
+  border-radius: 18px;
+  padding: 22px 24px;
+  box-shadow: 0 20px 48px rgba(18, 62, 58, 0.32);
+}
+
+.modal-section {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.option-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 10px;
+}
+
+.option-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: var(--cream);
+  color: var(--forest);
+  border: 1.5px solid var(--border);
+  text-align: left;
+  font-weight: 500;
+}
+
+.option-pill:hover {
+  border-color: var(--emerald);
+  background: var(--emerald);
+  color: #fff;
+}
+
+.option-pill.on {
+  background: var(--emerald);
+  color: #fff;
+  border-color: var(--gold);
+  box-shadow: 0 4px 12px rgba(7, 91, 70, 0.25);
+}
+
+.option-pill strong {
+  font-size: 0.88rem;
+}

@@ -37,15 +37,7 @@ router.post('/', protect, placeLimiter, async (req, res, next) => {
     if (!settings.services[orderType]) throw new HttpError(400, `${orderType} is not offered`);
     if (orderType === 'delivery' && !customer.address) throw new HttpError(400, 'Delivery address is required');
 
-    const lines = [];
-    for (const it of items) {
-      const qty = Number(it.quantity);
-      if (!Number.isInteger(qty) || qty < 1 || qty > 99) throw new HttpError(400, 'Invalid quantity');
-      const menu = await MenuItem.findById(it.menuItem).catch(() => null);
-      if (!menu) throw new HttpError(400, 'A menu item no longer exists');
-      if (!menu.isAvailable) throw new HttpError(400, `${menu.name} is currently unavailable`);
-      lines.push({ menuItem: menu._id, name: menu.name, price: menu.price, quantity: qty });
-    }
+    const lines = await priceLines(items);
     const subtotal = lines.reduce((s, l) => s + l.price * l.quantity, 0);
     const total = subtotal + (orderType === 'delivery' ? settings.deliveryFee : 0);
 
@@ -77,7 +69,7 @@ router.get('/my', protect, async (req, res, next) => {
   }
 });
 
-// Validates item ids/quantities/availability and captures current prices.
+// Validates item ids/quantities/availability, portion sizes & add-ons, and captures current prices.
 async function priceLines(items) {
   if (!Array.isArray(items) || items.length === 0 || items.length > 50) throw new HttpError(400, 'Order must contain items');
   const lines = [];
@@ -87,7 +79,35 @@ async function priceLines(items) {
     const menu = await MenuItem.findById(it.menuItem).catch(() => null);
     if (!menu) throw new HttpError(400, 'A menu item no longer exists');
     if (!menu.isAvailable) throw new HttpError(400, `${menu.name} is currently unavailable`);
-    lines.push({ menuItem: menu._id, name: menu.name, price: menu.price, quantity: qty });
+
+    let unitPrice = menu.price;
+    let portion = undefined;
+    if (Array.isArray(menu.portions) && menu.portions.length > 0) {
+      const matched = menu.portions.find((p) => p.label === it.portion);
+      if (!matched) throw new HttpError(400, `Please select a valid portion size for ${menu.name}`);
+      unitPrice = matched.price;
+      portion = matched.label;
+    }
+
+    const addons = [];
+    if (Array.isArray(it.addons) && it.addons.length > 0) {
+      const avail = menu.addons || [];
+      for (const name of it.addons) {
+        const found = avail.find((a) => a.name === name);
+        if (!found) throw new HttpError(400, `Invalid add-on "${name}" for ${menu.name}`);
+        unitPrice += found.price || 0;
+        addons.push(found.name);
+      }
+    }
+
+    lines.push({
+      menuItem: menu._id,
+      name: menu.name,
+      ...(portion && { portion }),
+      ...(addons.length > 0 && { addons }),
+      price: unitPrice,
+      quantity: qty,
+    });
   }
   return lines;
 }
@@ -170,7 +190,12 @@ router.get('/:id/bill', staff, async (req, res, next) => {
       reference: o.reference,
       date: o.createdAt,
       orderType: o.orderType,
-      lines: o.items.map((i) => ({ name: i.name, price: i.price, quantity: i.quantity, amount: i.price * i.quantity })),
+      lines: o.items.map((i) => ({
+        name: [i.name, i.portion ? `(${i.portion})` : '', i.addons?.length ? `+ ${i.addons.join(', ')}` : ''].filter(Boolean).join(' '),
+        price: i.price,
+        quantity: i.quantity,
+        amount: i.price * i.quantity,
+      })),
       subtotal: o.subtotal,
       total: o.total,
       payment: o.payment,
@@ -185,7 +210,14 @@ router.get('/track/:reference', async (req, res, next) => {
   try {
     const o = await Order.findOne({ reference: req.params.reference });
     if (!o) throw new HttpError(404, 'Order not found');
-    res.json({ reference: o.reference, status: o.status, orderType: o.orderType, total: o.total, items: o.items.map((i) => ({ name: i.name, quantity: i.quantity })), createdAt: o.createdAt });
+    res.json({
+      reference: o.reference,
+      status: o.status,
+      orderType: o.orderType,
+      total: o.total,
+      items: o.items.map((i) => ({ name: i.name, portion: i.portion, addons: i.addons, quantity: i.quantity })),
+      createdAt: o.createdAt,
+    });
   } catch (e) {
     next(e);
   }

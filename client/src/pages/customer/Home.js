@@ -4,6 +4,7 @@ import { api } from '../../services/api';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 import { SearchIcon } from '../../components/Icons';
+import CustomizeModal from '../../components/CustomizeModal';
 
 export default function Home() {
   const [settings, setSettings] = useState(null);
@@ -11,6 +12,7 @@ export default function Home() {
   const [menu, setMenu] = useState([]);
   const [active, setActive] = useState('all');
   const [query, setQuery] = useState('');
+  const [customizing, setCustomizing] = useState(null);
   const [error, setError] = useState('');
   const { items: cartItems, add, count, subtotal } = useCart();
   const { token, user } = useAuth();
@@ -38,14 +40,19 @@ export default function Home() {
           .filter((s) => s.items.length > 0)
       : [{ id: active, name: categories.find((c) => c._id === active)?.name || 'Menu', items: filtered }];
 
-  const qtyInCart = (id) => cartItems.find((i) => i._id === id)?.quantity || 0;
+  const qtyInCart = (id) => cartItems.filter((i) => i._id === id).reduce((s, i) => s + i.quantity, 0);
+  const isCustomizable = (item) => (item.portions && item.portions.length > 0) || (item.addons && item.addons.length > 0);
 
   const handleAdd = (item) => {
     if (!token) {
       nav('/login', { state: { from: '/', message: 'Please log in or create an account before adding items to your cart.' } });
       return;
     }
-    add(item);
+    if (isCustomizable(item)) {
+      setCustomizing(item);
+    } else {
+      add(item);
+    }
   };
 
   const title = settings?.name || 'Bazm بزم';
@@ -115,6 +122,8 @@ export default function Home() {
           <div className="menu-grid">
             {sec.items.map((i) => {
               const inCart = qtyInCart(i._id);
+              const hasPortions = i.portions && i.portions.length > 0;
+              const minPrice = hasPortions ? Math.min(...i.portions.map((p) => p.price)) : i.price;
               return (
                 <article className="dish-card" key={i._id}>
                   <div className="dish-media">
@@ -130,11 +139,19 @@ export default function Home() {
                   <div className="dish-body">
                     <h3>{i.name}</h3>
                     <p className="muted">{i.description || 'Freshly prepared to order at Bazm.'}</p>
+                    {isCustomizable(i) && (
+                      <div style={{ marginBottom: 10 }}>
+                        <span className="badge">
+                          {hasPortions ? `${i.portions.length} sizes` : 'Customizable'}
+                          {i.addons?.length > 0 ? ` · ${i.addons.length} add-ons` : ''}
+                        </span>
+                      </div>
+                    )}
                     <div className="dish-foot">
-                      <span className="price">Rs. {i.price}</span>
+                      <span className="price">{hasPortions ? `From Rs. ${minPrice}` : `Rs. ${i.price}`}</span>
                       {!isStaff && (
                         <button className="add-btn" onClick={() => handleAdd(i)}>
-                          {token ? '+ Add' : 'Sign in'}
+                          {token ? (isCustomizable(i) ? 'Customize' : '+ Add') : 'Sign in'}
                         </button>
                       )}
                     </div>
@@ -154,6 +171,17 @@ export default function Home() {
           <span>View your bag</span>
           <strong>Rs. {subtotal}</strong>
         </Link>
+      )}
+
+      {customizing && (
+        <CustomizeModal
+          item={customizing}
+          onClose={() => setCustomizing(null)}
+          onConfirm={(opts) => {
+            add(customizing, opts);
+            setCustomizing(null);
+          }}
+        />
       )}
     </div>
   );

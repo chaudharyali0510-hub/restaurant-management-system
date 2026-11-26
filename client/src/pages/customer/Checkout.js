@@ -36,7 +36,12 @@ export default function Checkout() {
           customer: { name: form.name, phone: form.phone, address: form.address },
           orderType: form.orderType,
           notes: form.notes,
-          items: items.map((i) => ({ menuItem: i._id, quantity: i.quantity })),
+          items: items.map((i) => ({
+            menuItem: i._id,
+            quantity: i.quantity,
+            ...(i.portion && { portion: i.portion }),
+            ...(i.addons?.length > 0 && { addons: i.addons }),
+          })),
         },
       });
       clear();
@@ -64,18 +69,27 @@ export default function Checkout() {
     <div className="two">
       <div className="panel">
         <h2>Your cart</h2>
-        {items.map((i) => (
-          <div className="row line" key={i._id}>
-            <span>{i.name}</span>
-            <span>
-              <button className="sm" onClick={() => setQty(i._id, i.quantity - 1)}>-</button>
-              {' '}{i.quantity}{' '}
-              <button className="sm" onClick={() => setQty(i._id, i.quantity + 1)}>+</button>
-            </span>
-            <span>Rs. {i.price * i.quantity}</span>
-            <button className="sm danger" onClick={() => remove(i._id)}>x</button>
-          </div>
-        ))}
+        {items.map((i) => {
+          const k = i.key || i._id;
+          return (
+            <div className="row line" key={k}>
+              <span>
+                <strong>{i.name}</strong>
+                {i.portion && <span className="badge" style={{ marginLeft: 6 }}>{i.portion}</span>}
+                {i.addons?.length > 0 && (
+                  <div className="muted" style={{ fontSize: '0.82rem' }}>+ {i.addons.join(', ')}</div>
+                )}
+              </span>
+              <span>
+                <button className="sm" onClick={() => setQty(k, i.quantity - 1)}>-</button>
+                {' '}{i.quantity}{' '}
+                <button className="sm" onClick={() => setQty(k, i.quantity + 1)}>+</button>
+              </span>
+              <span>Rs. {i.price * i.quantity}</span>
+              <button className="sm danger" onClick={() => remove(k)}>x</button>
+            </div>
+          );
+        })}
         <p>Subtotal: Rs. {subtotal}</p>
         {fee > 0 && <p>Delivery fee: Rs. {fee}</p>}
         <h3>Total: Rs. {subtotal + fee}</h3>

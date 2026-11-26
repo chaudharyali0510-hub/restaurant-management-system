@@ -16,7 +16,9 @@ const orderSchema = new mongoose.Schema(
       {
         menuItem: { type: mongoose.Schema.Types.ObjectId, ref: 'MenuItem', required: true },
         name: String, // captured at order time
-        price: Number, // captured at order time
+        portion: { type: String, trim: true },
+        addons: [{ type: String, trim: true }],
+        price: Number, // captured unit price (portion + addons) at order time
         quantity: { type: Number, required: true, min: 1 },
       },
     ],

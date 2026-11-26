@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 
-const empty = { name: '', description: '', price: '', image: '', category: '', ingredients: [] };
+const empty = { name: '', description: '', price: '', image: '', category: '', portions: [], addons: [], ingredients: [] };
 const emptyCat = { name: '', description: '', sortOrder: 0 };
 
 export default function MenuPanel() {
@@ -46,27 +46,74 @@ export default function MenuPanel() {
     }
   };
 
+  // Portion sizes table helpers
+  const addPortionRow = () => setForm((f) => ({ ...f, portions: [...f.portions, { label: '', price: '' }] }));
+  const updatePortionRow = (idx, field, value) =>
+    setForm((f) => ({ ...f, portions: f.portions.map((r, i) => (i === idx ? { ...r, [field]: value } : r)) }));
+  const removePortionRow = (idx) => setForm((f) => ({ ...f, portions: f.portions.filter((_, i) => i !== idx) }));
+  const applyPreset = (preset) => {
+    if (preset === 'desi') {
+      setForm((f) => ({
+        ...f,
+        portions: [
+          { label: '0.5 kg (Half)', price: '' },
+          { label: '1 kg (Full)', price: '' },
+          { label: '2 kg (Family)', price: '' },
+        ],
+      }));
+    } else if (preset === 'pizza') {
+      setForm((f) => ({
+        ...f,
+        portions: [
+          { label: 'Small (9")', price: '' },
+          { label: 'Medium (12")', price: '' },
+          { label: 'Large (15")', price: '' },
+        ],
+        addons: f.addons.length > 0 ? f.addons : [
+          { group: 'Stuffing / Crust', name: 'Cheese Stuffed Crust', price: 300 },
+          { group: 'Toppings', name: 'Extra Cheese', price: 150 },
+          { group: 'Toppings', name: 'Black Olives', price: 100 },
+        ],
+      }));
+    }
+  };
+
+  // Add-ons / stuffing / toppings table helpers
+  const addAddonRow = () => setForm((f) => ({ ...f, addons: [...f.addons, { group: 'Toppings', name: '', price: 0 }] }));
+  const updateAddonRow = (idx, field, value) =>
+    setForm((f) => ({ ...f, addons: f.addons.map((r, i) => (i === idx ? { ...r, [field]: value } : r)) }));
+  const removeAddonRow = (idx) => setForm((f) => ({ ...f, addons: f.addons.filter((_, i) => i !== idx) }));
+
   // Ingredients table row helpers
-  const addIngredientRow = () => {
-    setForm((f) => ({ ...f, ingredients: [...f.ingredients, { ingredient: '', quantity: '' }] }));
-  };
-
-  const updateIngredientRow = (idx, field, value) => {
-    setForm((f) => ({
-      ...f,
-      ingredients: f.ingredients.map((row, i) => (i === idx ? { ...row, [field]: value } : row)),
-    }));
-  };
-
-  const removeIngredientRow = (idx) => {
-    setForm((f) => ({
-      ...f,
-      ingredients: f.ingredients.filter((_, i) => i !== idx),
-    }));
-  };
+  const addIngredientRow = () => setForm((f) => ({ ...f, ingredients: [...f.ingredients, { ingredient: '', quantity: '' }] }));
+  const updateIngredientRow = (idx, field, value) =>
+    setForm((f) => ({ ...f, ingredients: f.ingredients.map((row, i) => (i === idx ? { ...row, [field]: value } : row)) }));
+  const removeIngredientRow = (idx) => setForm((f) => ({ ...f, ingredients: f.ingredients.filter((_, i) => i !== idx) }));
 
   const save = (e) => {
     e.preventDefault();
+    const cleanedPortions = [];
+    for (const row of form.portions) {
+      if (!row.label && row.price === '') continue;
+      const pr = Number(row.price);
+      if (!row.label.trim() || !Number.isFinite(pr) || pr < 0) {
+        setError('Each portion row needs a size label and a valid price.');
+        return;
+      }
+      cleanedPortions.push({ label: row.label.trim(), price: pr });
+    }
+
+    const cleanedAddons = [];
+    for (const row of form.addons) {
+      if (!row.name) continue;
+      const pr = Number(row.price || 0);
+      if (!Number.isFinite(pr) || pr < 0) {
+        setError('Add-on price must be 0 or greater.');
+        return;
+      }
+      cleanedAddons.push({ group: (row.group || 'Add-ons').trim(), name: row.name.trim(), price: pr });
+    }
+
     const cleanedIngredients = [];
     const seen = new Set();
     for (const row of form.ingredients) {
@@ -84,8 +131,23 @@ export default function MenuPanel() {
       cleanedIngredients.push({ ingredient: row.ingredient, quantity: qty });
     }
 
+    if (cleanedPortions.length === 0 && (form.price === '' || Number(form.price) < 0)) {
+      setError('Enter a base price or add at least one portion size.');
+      return;
+    }
+
+    const basePrice = cleanedPortions.length > 0 && (form.price === '' || Number(form.price) <= 0)
+      ? Math.min(...cleanedPortions.map((p) => p.price))
+      : Number(form.price);
+
     run(async () => {
-      const body = { ...form, price: Number(form.price), ingredients: cleanedIngredients };
+      const body = {
+        ...form,
+        price: basePrice,
+        portions: cleanedPortions,
+        addons: cleanedAddons,
+        ingredients: cleanedIngredients,
+      };
       await api(editing ? `/menu/${editing}` : '/menu', { method: editing ? 'PUT' : 'POST', token, body });
       setForm(empty);
       setEditing(null);
@@ -100,6 +162,8 @@ export default function MenuPanel() {
       price: i.price,
       image: i.image || '',
       category: i.category?._id || '',
+      portions: (i.portions || []).map((p) => ({ label: p.label, price: p.price })),
+      addons: (i.addons || []).map((a) => ({ group: a.group || 'Add-ons', name: a.name, price: a.price || 0 })),
       ingredients: (i.ingredients || []).map((row) => ({
         ingredient: row.ingredient?._id || row.ingredient || '',
         quantity: row.quantity,
@@ -187,7 +251,10 @@ export default function MenuPanel() {
         <h3>{editing ? 'Edit menu item' : 'New menu item'}</h3>
         <label>Name<input required value={form.name} onChange={set('name')} /></label>
         <label>Description<input value={form.description} onChange={set('description')} /></label>
-        <label>Price<input type="number" min="0" required value={form.price} onChange={set('price')} /></label>
+        <label>
+          Base Price (Rs.) {form.portions.length > 0 && <span className="muted">(auto-set from smallest portion if blank)</span>}
+          <input type="number" min="0" required={form.portions.length === 0} value={form.price} onChange={set('price')} />
+        </label>
         <label>Image URL<input value={form.image} onChange={set('image')} /></label>
         <label>Category
           <select required value={form.category} onChange={set('category')}>
@@ -196,6 +263,117 @@ export default function MenuPanel() {
           </select>
         </label>
 
+        {/* Portion Sizes Table */}
+        <div className="ing-section">
+          <div className="row" style={{ marginBottom: 8 }}>
+            <strong>Portion Sizes (e.g. 0.5kg / 1kg / 2kg for Karahi, or Small / Medium / Large for Pizza)</strong>
+            <div className="row">
+              <button type="button" className="sm" onClick={() => applyPreset('desi')}>Preset: Desi (kg)</button>
+              <button type="button" className="sm" onClick={() => applyPreset('pizza')}>Preset: Pizza</button>
+              <button type="button" className="sm gold" onClick={addPortionRow}>+ Add portion</button>
+            </div>
+          </div>
+          {form.portions.length === 0 ? (
+            <p className="muted" style={{ margin: '6px 0' }}>Single standard size (uses Base Price). Add portions or pick a preset above if this dish has sizes.</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="ing-table">
+                <thead>
+                  <tr>
+                    <th>Portion / Size Label</th>
+                    <th>Price (Rs.)</th>
+                    <th style={{ width: 90 }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {form.portions.map((row, idx) => (
+                    <tr key={idx}>
+                      <td>
+                        <input
+                          required
+                          placeholder="e.g. 1 kg (Full) or Large (15&quot;)"
+                          value={row.label}
+                          onChange={(e) => updatePortionRow(idx, 'label', e.target.value)}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          min="0"
+                          required
+                          placeholder="Price"
+                          value={row.price}
+                          onChange={(e) => updatePortionRow(idx, 'price', e.target.value)}
+                        />
+                      </td>
+                      <td>
+                        <button type="button" className="sm danger" onClick={() => removePortionRow(idx)}>Remove</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* Stuffing / Toppings / Add-ons Table */}
+        <div className="ing-section">
+          <div className="row" style={{ marginBottom: 8 }}>
+            <strong>Customizations — Stuffing, Toppings &amp; Add-ons</strong>
+            <button type="button" className="sm gold" onClick={addAddonRow}>+ Add option</button>
+          </div>
+          {form.addons.length === 0 ? (
+            <p className="muted" style={{ margin: '6px 0' }}>Optional: add stuffing, toppings, spice levels, or extras customers can select.</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="ing-table">
+                <thead>
+                  <tr>
+                    <th>Group</th>
+                    <th>Option Name</th>
+                    <th>Extra Price (Rs.)</th>
+                    <th style={{ width: 90 }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {form.addons.map((row, idx) => (
+                    <tr key={idx}>
+                      <td>
+                        <input
+                          placeholder="e.g. Stuffing, Toppings"
+                          value={row.group}
+                          onChange={(e) => updateAddonRow(idx, 'group', e.target.value)}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          required
+                          placeholder="e.g. Cheese Crust, Olives"
+                          value={row.name}
+                          onChange={(e) => updateAddonRow(idx, 'name', e.target.value)}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          min="0"
+                          value={row.price}
+                          onChange={(e) => updateAddonRow(idx, 'price', e.target.value)}
+                        />
+                      </td>
+                      <td>
+                        <button type="button" className="sm danger" onClick={() => removeAddonRow(idx)}>Remove</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* Ingredients Table */}
         <div className="ing-section">
           <div className="row" style={{ marginBottom: 8 }}>
             <strong>Ingredients per serving (auto-deducted when order is confirmed)</strong>
@@ -276,9 +454,22 @@ export default function MenuPanel() {
       {items.map((i) => (
         <div className="panel row" key={i._id}>
           <div>
-            <strong>{i.name}</strong> · {i.category?.name} · Rs. {i.price}
-            {i.ingredients && i.ingredients.length > 0 && (
+            <strong>{i.name}</strong> · {i.category?.name} ·{' '}
+            {i.portions?.length > 0
+              ? `From Rs. ${Math.min(...i.portions.map((p) => p.price))}`
+              : `Rs. ${i.price}`}
+            {i.portions?.length > 0 && (
               <div className="muted" style={{ fontSize: '0.85rem', marginTop: 4 }}>
+                Sizes: {i.portions.map((p) => `${p.label} (Rs. ${p.price})`).join(', ')}
+              </div>
+            )}
+            {i.addons?.length > 0 && (
+              <div className="muted" style={{ fontSize: '0.85rem', marginTop: 2 }}>
+                Options: {i.addons.map((a) => `${a.name}${a.price > 0 ? ` +Rs. ${a.price}` : ''}`).join(', ')}
+              </div>
+            )}
+            {i.ingredients && i.ingredients.length > 0 && (
+              <div className="muted" style={{ fontSize: '0.85rem', marginTop: 2 }}>
                 Ingredients:{' '}
                 {i.ingredients
                   .map((r) => `${r.ingredient?.name || 'Ingredient'} (${r.quantity} ${r.ingredient?.unit || ''})`)

@@ -22,7 +22,7 @@ router.get('/orders', async (req, res, next) => {
         table: o.table,
         status: o.status,
         notes: o.notes,
-        items: o.items.map((i) => ({ name: i.name, quantity: i.quantity })),
+        items: o.items.map((i) => ({ name: i.name, portion: i.portion, addons: i.addons, quantity: i.quantity })),
         createdAt: o.createdAt,
       }))
     );
