@@ -276,6 +276,16 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   ok('assigned rider records payment & marks delivered -> completes order', r.status === 200 && r.body.deliveryStatus === 'delivered' && r.body.status === 'completed' && r.body.payment.status === 'paid');
   r = await call('GET', '/orders', null, r1Token);
   ok('rider blocked from general staff orders (403)', r.status === 403);
+  // Category full CRUD
+  r = await call('POST', '/categories', { name: 'Desserts', description: 'Sweet dishes', sortOrder: 3 }, admin);
+  ok('create category', r.status === 201 && r.body.name === 'Desserts');
+  const catId = r.body._id;
+  r = await call('PUT', `/categories/${catId}`, { name: 'Traditional Desserts', description: 'Kheer & Halwa', sortOrder: 4 }, admin);
+  ok('update category', r.status === 200 && r.body.name === 'Traditional Desserts');
+  r = await call('DELETE', `/categories/${catId}`, null, admin);
+  ok('delete empty category', r.status === 200);
+  r = await call('DELETE', `/categories/${burger.category._id}`, null, admin);
+  ok('cannot delete category with menu items (409)', r.status === 409);
   console.log(`\nAll ${n} checks passed`);
   server.close();
   await mongoose.connection.dropDatabase();

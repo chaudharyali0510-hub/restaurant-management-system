@@ -3,6 +3,7 @@ import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 
 const empty = { name: '', description: '', price: '', image: '', category: '', ingredients: [] };
+const emptyCat = { name: '', description: '', sortOrder: 0 };
 
 export default function MenuPanel() {
   const { token } = useAuth();
@@ -11,10 +12,12 @@ export default function MenuPanel() {
   const [inventory, setInventory] = useState([]);
   const [form, setForm] = useState(empty);
   const [editing, setEditing] = useState(null);
-  const [catName, setCatName] = useState('');
+  const [catForm, setCatForm] = useState(emptyCat);
+  const [editingCat, setEditingCat] = useState(null);
   const [error, setError] = useState('');
 
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const setC = (k) => (e) => setCatForm({ ...catForm, [k]: e.target.value });
 
   const load = useCallback(async () => {
     try {
@@ -106,14 +109,79 @@ export default function MenuPanel() {
 
   const unitFor = (id) => inventory.find((inv) => inv._id === id)?.unit || '—';
 
+  const saveCat = (e) => {
+    e.preventDefault();
+    run(async () => {
+      const body = {
+        name: catForm.name.trim(),
+        description: catForm.description.trim(),
+        sortOrder: Number(catForm.sortOrder) || 0,
+      };
+      await api(editingCat ? `/categories/${editingCat}` : '/categories', {
+        method: editingCat ? 'PUT' : 'POST',
+        token,
+        body,
+      });
+      setCatForm(emptyCat);
+      setEditingCat(null);
+    });
+  };
+
+  const editCat = (c) => {
+    setEditingCat(c._id);
+    setCatForm({ name: c.name, description: c.description || '', sortOrder: c.sortOrder || 0 });
+  };
+
+  const itemCountForCat = (catId) => items.filter((i) => (i.category?._id || i.category) === catId).length;
+
   return (
     <div>
       {error && <p className="error">{error}</p>}
-      <form className="panel row" onSubmit={(e) => { e.preventDefault(); run(async () => { await api('/categories', { method: 'POST', token, body: { name: catName } }); setCatName(''); }); }}>
-        <input placeholder="New category" value={catName} onChange={(e) => setCatName(e.target.value)} required />
-        <button>Add category</button>
-        <span className="muted">{cats.map((c) => c.name).join(', ')}</span>
-      </form>
+
+      <div className="panel">
+        <h3>Categories ({cats.length})</h3>
+        <form className="row" style={{ marginBottom: 14 }} onSubmit={saveCat}>
+          <input placeholder="Category name" required value={catForm.name} onChange={setC('name')} style={{ flex: '1 1 180px' }} />
+          <input placeholder="Description (optional)" value={catForm.description} onChange={setC('description')} style={{ flex: '1 1 200px' }} />
+          <input type="number" placeholder="Order" title="Sort order" value={catForm.sortOrder} onChange={setC('sortOrder')} style={{ width: 85 }} />
+          <button>{editingCat ? 'Update category' : 'Add category'}</button>
+          {editingCat && (
+            <button type="button" onClick={() => { setEditingCat(null); setCatForm(emptyCat); }}>
+              Cancel
+            </button>
+          )}
+        </form>
+
+        {cats.length === 0 ? (
+          <p className="muted">No categories yet.</p>
+        ) : (
+          cats.map((c) => {
+            const count = itemCountForCat(c._id);
+            return (
+              <div className="row line" key={c._id}>
+                <span>
+                  <strong>{c.name}</strong>
+                  {c.description && <span className="muted"> · {c.description}</span>}{' '}
+                  <span className="badge">{count} item{count === 1 ? '' : 's'}</span>
+                </span>
+                <span className="row">
+                  <button type="button" className="sm" onClick={() => editCat(c)}>Edit</button>
+                  <button
+                    type="button"
+                    className="sm danger"
+                    onClick={() =>
+                      window.confirm(`Delete category "${c.name}"?`) &&
+                      run(() => api(`/categories/${c._id}`, { method: 'DELETE', token }))
+                    }
+                  >
+                    Delete
+                  </button>
+                </span>
+              </div>
+            );
+          })
+        )}
+      </div>
 
       <form className="panel" onSubmit={save}>
         <h3>{editing ? 'Edit menu item' : 'New menu item'}</h3>
