@@ -22,6 +22,7 @@ app.use('/api/customers', require('./routes/customers'));
 app.use('/api/employees', require('./routes/employees'));
 app.use('/api/reports', require('./routes/reports'));
 app.use('/api/ai', require('./routes/ai'));
+app.use('/api/riders', require('./routes/riders'));
 
 app.use(notFound);
 app.use(errorHandler);

@@ -7,7 +7,7 @@ const staffRequestSchema = new mongoose.Schema(
     payload: {
       name: { type: String, trim: true },
       email: { type: String, lowercase: true, trim: true },
-      role: { type: String, enum: ['admin', 'manager', 'cashier', 'waiter', 'kitchen'] },
+      role: { type: String, enum: ['admin', 'manager', 'cashier', 'waiter', 'kitchen', 'rider'] },
       position: { type: String, trim: true },
       phone: { type: String, trim: true },
     },

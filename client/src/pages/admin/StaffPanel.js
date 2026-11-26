@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 
-const ROLES = ['admin', 'manager', 'cashier', 'waiter', 'kitchen'];
+const ROLES = ['admin', 'manager', 'cashier', 'waiter', 'kitchen', 'rider'];
 const emptyEmp = { name: '', email: '', password: '', role: 'waiter', position: '', phone: '' };
 const emptyReq = { action: 'add', targetUser: '', name: '', email: '', role: 'waiter', position: '', phone: '', reason: '' };
 

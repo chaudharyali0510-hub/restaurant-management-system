@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 
-const ROLES = ['admin', 'manager', 'cashier', 'waiter', 'kitchen', 'customer'];
+const ROLES = ['admin', 'manager', 'cashier', 'waiter', 'kitchen', 'rider', 'customer'];
 
 const userSchema = new mongoose.Schema(
   {
@@ -14,6 +14,9 @@ const userSchema = new mongoose.Schema(
     hireDate: { type: Date },
     notes: { type: String, trim: true },
     isActive: { type: Boolean, default: true },
+    isAvailable: { type: Boolean, default: true },
+    unavailabilityReason: { type: String, trim: true, default: '' },
+    unavailableSince: { type: Date, default: null },
   },
   { timestamps: true }
 );

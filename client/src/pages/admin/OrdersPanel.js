@@ -43,6 +43,7 @@ export default function OrdersPanel() {
                 <span className="order-tag tag-type">{o.orderType}</span>
                 {o.table && <span className="order-tag tag-table">Table {o.table.number}</span>}
                 {o.waiter && <span className="order-tag tag-waiter">Waiter: {o.waiter.name}</span>}
+                {o.rider && <span className="order-tag tag-waiter">Rider: {o.rider.name}</span>}
               </div>
             </div>
             <strong className="order-total">Rs. {o.total}</strong>

@@ -198,7 +198,14 @@ router.get('/', staff, async (req, res, next) => {
     if (req.query.source) filter.source = req.query.source;
     // Waiters only handle in-house POS orders, never website orders.
     if (req.user.role === 'waiter') filter.source = 'pos';
-    res.json(await Order.find(filter).populate('table', 'number').populate('waiter', 'name').sort('-createdAt').limit(200));
+    res.json(
+      await Order.find(filter)
+        .populate('table', 'number')
+        .populate('waiter', 'name')
+        .populate('rider', 'name phone')
+        .sort('-createdAt')
+        .limit(200)
+    );
   } catch (e) {
     next(e);
   }

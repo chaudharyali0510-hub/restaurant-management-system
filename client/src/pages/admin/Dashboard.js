@@ -12,27 +12,38 @@ import CustomersPanel from './CustomersPanel';
 import StaffPanel from './StaffPanel';
 import ReportsPanel from './ReportsPanel';
 import AiPanel from './AiPanel';
+import RidersPanel from './RidersPanel';
+import RiderPanel from './RiderPanel';
 
 export default function Dashboard() {
   const { token, user, logout } = useAuth();
   const role = user.role;
   const tabs = [];
-  if (['admin', 'manager', 'cashier', 'waiter'].includes(role)) tabs.push('Orders', 'POS', 'Tables');
-  if (['admin', 'manager', 'kitchen'].includes(role)) tabs.push('Kitchen');
-  if (['admin', 'manager'].includes(role)) tabs.push('Menu', 'Inventory', 'Reports', 'AI');
-  if (['admin', 'manager', 'cashier'].includes(role)) tabs.push('Customers');
-  if (['admin', 'manager'].includes(role)) tabs.push('Staff');
+  if (role === 'rider') {
+    tabs.push('Deliveries');
+  } else {
+    if (['admin', 'manager', 'cashier', 'waiter'].includes(role)) tabs.push('Orders', 'POS', 'Tables');
+    if (['admin', 'manager', 'kitchen'].includes(role)) tabs.push('Kitchen');
+    if (['admin', 'manager'].includes(role)) tabs.push('Riders', 'Menu', 'Inventory', 'Reports', 'AI');
+    if (['admin', 'manager', 'cashier'].includes(role)) tabs.push('Customers');
+    if (['admin', 'manager'].includes(role)) tabs.push('Staff');
+  }
 
   const [tab, setTab] = useState(tabs[0]);
-  const [badges, setBadges] = useState({ Inventory: 0, Staff: 0 });
+  const [badges, setBadges] = useState({ Inventory: 0, Staff: 0, Riders: 0 });
 
   const refreshBadges = useCallback(async () => {
-    const next = { Inventory: 0, Staff: 0 };
+    const next = { Inventory: 0, Staff: 0, Riders: 0 };
     const tasks = [];
     if (['admin', 'manager'].includes(role)) {
       tasks.push(
         api('/inventory', { token })
           .then((d) => { next.Inventory = d?.summary?.lowStock || 0; })
+          .catch(() => {})
+      );
+      tasks.push(
+        api('/riders', { token })
+          .then((d) => { next.Riders = (d?.unassignedOrders || []).length; })
           .catch(() => {})
       );
     }
@@ -69,10 +80,12 @@ export default function Dashboard() {
           </button>
         ))}
       </div>
+      {tab === 'Deliveries' && <RiderPanel />}
       {tab === 'Orders' && <OrdersPanel />}
       {tab === 'POS' && <PosPanel />}
       {tab === 'Tables' && <TablesPanel />}
       {tab === 'Kitchen' && <KitchenPanel />}
+      {tab === 'Riders' && <RidersPanel onChange={refreshBadges} />}
       {tab === 'Menu' && <MenuPanel />}
       {tab === 'Inventory' && <InventoryPanel onChange={refreshBadges} />}
       {tab === 'Reports' && <ReportsPanel />}

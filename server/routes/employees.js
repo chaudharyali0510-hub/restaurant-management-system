@@ -5,7 +5,7 @@ const { protect, authorize } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
 
 const PROFILE = ['name', 'phone', 'role', 'isActive', 'position', 'hireDate', 'notes'];
-const STAFF_ROLES = ['admin', 'manager', 'cashier', 'waiter', 'kitchen'];
+const STAFF_ROLES = ['admin', 'manager', 'cashier', 'waiter', 'kitchen', 'rider'];
 
 // ---- Staff change requests (Manager submits -> Admin approves/rejects) ----
 router.get('/requests', protect, authorize('manager'), async (req, res, next) => {
