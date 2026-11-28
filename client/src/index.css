@@ -1772,8 +1772,20 @@ button.gold:hover:not(:disabled) {
   }
 }
 
+@media (max-width: 860px) {
+  .staff-shell .orders-split {
+    grid-template-columns: 1fr;
+  }
+  .staff-shell .orders-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 560px) {
   .kpi-grid {
+    grid-template-columns: 1fr;
+  }
+  .staff-shell .orders-list {
     grid-template-columns: 1fr;
   }
 }
