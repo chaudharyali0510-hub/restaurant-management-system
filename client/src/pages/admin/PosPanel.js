@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import { SearchIcon } from '../../components/Icons';
 import CustomizeModal from '../../components/CustomizeModal';
 
 const lineKey = (id, portion, addons) => `${id}|${portion || ''}|${[...(addons || [])].sort().join(',')}`;
 
 export default function PosPanel() {
   const { token } = useAuth();
+  const [categories, setCategories] = useState([]);
   const [menu, setMenu] = useState([]);
+  const [activeCat, setActiveCat] = useState('all');
+  const [query, setQuery] = useState('');
   const [lines, setLines] = useState([]);
   const [type, setType] = useState('dine-in');
   const [customer, setCustomer] = useState({ name: '', phone: '' });
@@ -19,7 +23,27 @@ export default function PosPanel() {
   const [error, setError] = useState('');
 
   const loadTables = () => api('/tables', { token }).then(setTables).catch((e) => setError(e.message));
-  useEffect(() => { api('/menu').then(setMenu).catch((e) => setError(e.message)); loadTables(); }, []); // eslint-disable-line
+  useEffect(() => {
+    Promise.all([api('/categories'), api('/menu')])
+      .then(([c, m]) => { setCategories(c); setMenu(m); })
+      .catch((e) => setError(e.message));
+    loadTables();
+  }, []); // eslint-disable-line
+
+  const q = query.trim().toLowerCase();
+  const matches = (item) =>
+    !q ||
+    item.name.toLowerCase().includes(q) ||
+    (item.description || '').toLowerCase().includes(q);
+
+  const filtered = menu.filter((i) => (activeCat === 'all' || i.category?._id === activeCat) && matches(i));
+
+  const sections =
+    activeCat === 'all'
+      ? categories
+          .map((c) => ({ id: c._id, name: c.name, items: filtered.filter((i) => i.category?._id === c._id) }))
+          .filter((s) => s.items.length > 0)
+      : [{ id: activeCat, name: categories.find((c) => c._id === activeCat)?.name || 'Menu', items: filtered }];
 
   const total = lines.reduce((s, l) => s + l.price * l.quantity, 0);
 
@@ -77,20 +101,72 @@ export default function PosPanel() {
   };
 
   return (
-    <div className="two">
+    <div className="orders-split">
       <div className="panel">
-        <h3>Menu</h3>
-        <div className="pos-grid">
-          {menu.map((m) => (
-            <button key={m._id} onClick={() => onMenuClick(m)}>
-              {m.name}
-              <br />
-              {m.portions?.length > 0 ? `From Rs. ${Math.min(...m.portions.map((p) => p.price))}` : `Rs. ${m.price}`}
+        <div className="row" style={{ marginBottom: 10 }}>
+          <h3 style={{ margin: 0 }}>POS Menu</h3>
+          <div className="search-box" style={{ minWidth: 200 }}>
+            <SearchIcon />
+            <input
+              type="search"
+              placeholder="Search dishes..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="chips" style={{ marginTop: 6, marginBottom: 16 }}>
+          <button
+            type="button"
+            className={activeCat === 'all' ? 'chip on' : 'chip'}
+            onClick={() => setActiveCat('all')}
+          >
+            All
+          </button>
+          {categories.map((c) => (
+            <button
+              type="button"
+              key={c._id}
+              className={activeCat === c._id ? 'chip on' : 'chip'}
+              onClick={() => setActiveCat(c._id)}
+            >
+              {c.name}
             </button>
           ))}
         </div>
+
+        {sections.map((sec) => (
+          <div key={sec.id} style={{ marginBottom: 22 }}>
+            <div className="section-head" style={{ marginBottom: 12 }}>
+              <h3 style={{ margin: 0, fontSize: '1.15rem' }}>{sec.name}</h3>
+              <span className="muted" style={{ fontSize: '0.84rem' }}>
+                {sec.items.length} item{sec.items.length === 1 ? '' : 's'}
+              </span>
+            </div>
+            <div className="pos-grid">
+              {sec.items.map((m) => {
+                const hasPortions = m.portions && m.portions.length > 0;
+                const priceText = hasPortions
+                  ? `From Rs. ${Math.min(...m.portions.map((p) => p.price))}`
+                  : `Rs. ${m.price}`;
+                return (
+                  <button type="button" key={m._id} onClick={() => onMenuClick(m)}>
+                    <strong>{m.name}</strong>
+                    <br />
+                    <span style={{ fontSize: '0.88rem' }}>{priceText}</span>
+                    {hasPortions && <div style={{ fontSize: '0.75rem', opacity: 0.78 }}>{m.portions.length} sizes</div>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+
+        {filtered.length === 0 && <p className="muted">No matching menu items.</p>}
       </div>
-      <div className="panel">
+
+      <div className="panel orders-detail">
         <h3>New order</h3>
         <label>Type
           <select value={type} onChange={(e) => setType(e.target.value)}>
@@ -116,8 +192,8 @@ export default function PosPanel() {
               {l.addons.length > 0 && <div className="muted" style={{ fontSize: '0.8rem' }}>+ {l.addons.join(', ')}</div>}
             </span>
             <span>
-              <button className="sm" onClick={() => bump(l.key, -1)}>-</button> {l.quantity}{' '}
-              <button className="sm" onClick={() => bump(l.key, 1)}>+</button>
+              <button type="button" className="sm" onClick={() => bump(l.key, -1)}>-</button> {l.quantity}{' '}
+              <button type="button" className="sm" onClick={() => bump(l.key, 1)}>+</button>
             </span>
             <span>Rs. {l.price * l.quantity}</span>
           </div>
@@ -128,7 +204,9 @@ export default function PosPanel() {
         <label>Notes<textarea value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
         {error && <p className="error">{error}</p>}
         {msg && <p>{msg}</p>}
-        <button disabled={lines.length === 0 || (type === 'dine-in' && !table)} onClick={submit}>Create order</button>
+        <button disabled={lines.length === 0 || (type === 'dine-in' && !table)} onClick={submit} style={{ width: '100%' }}>
+          Create order
+        </button>
       </div>
 
       {customizing && (
