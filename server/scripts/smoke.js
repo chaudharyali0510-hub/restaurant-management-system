@@ -110,6 +110,12 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   ok('cashier records payment', r.status === 200 && r.body.payment.status === 'paid');
   r = await call('PUT', `/orders/${posId}/items`, { items: [{ menuItem: karahi._id, quantity: 1 }] }, posToken);
   ok('paid order cannot be edited', r.status === 409);
+  r = await call('PUT', `/orders/${posId}`, { status: 'cancelled' }, posToken);
+  ok('paid order cannot be cancelled (409)', r.status === 409);
+  r = await call('PUT', `/orders/${posId}`, { status: 'completed' }, posToken);
+  ok('order cannot be completed before kitchen marks ready (409)', r.status === 409);
+  await call('PATCH', `/kitchen/orders/${posId}/status`, { status: 'preparing' }, kitchen);
+  await call('PATCH', `/kitchen/orders/${posId}/status`, { status: 'ready' }, kitchen);
   r = await call('PUT', `/orders/${posId}`, { status: 'completed' }, posToken);
   r = await call('GET', '/tables', null, posToken);
   ok('completing the order frees the table', r.body.find((t) => t._id === t1).status === 'available' && r.body.find((t) => t._id === t1).currentOrder === null);
@@ -276,6 +282,9 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   ok('other rider cannot update order status (403)', r.status === 403);
   r = await call('PATCH', `/riders/orders/${delOrder._id}/delivery-status`, { deliveryStatus: 'picked_up' }, r1Token);
   ok('assigned rider marks picked_up', r.status === 200 && r.body.deliveryStatus === 'picked_up');
+  await call('PUT', `/orders/${delOrder._id}`, { status: 'confirmed' }, admin);
+  await call('PATCH', `/kitchen/orders/${delOrder._id}/status`, { status: 'preparing' }, kitchen);
+  await call('PATCH', `/kitchen/orders/${delOrder._id}/status`, { status: 'ready' }, kitchen);
   r = await call('PATCH', `/riders/orders/${delOrder._id}/delivery-status`, { deliveryStatus: 'delivered' }, r1Token);
   ok('rider cannot complete unpaid delivery without payment method (400)', r.status === 400);
   r = await call('PATCH', `/riders/orders/${delOrder._id}/delivery-status`, { deliveryStatus: 'delivered', paymentMethod: 'cash' }, r1Token);

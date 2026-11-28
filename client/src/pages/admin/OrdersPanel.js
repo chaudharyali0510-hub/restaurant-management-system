@@ -88,14 +88,24 @@ export default function OrdersPanel() {
                   <button
                     className="bill-btn"
                     style={{ background: 'var(--emerald)', color: '#fff' }}
-                    disabled={!isPaid}
-                    title={isPaid ? 'Mark order completed' : 'Select payment method first'}
+                    disabled={o.status !== 'ready' || !isPaid}
+                    title={
+                      o.status !== 'ready'
+                        ? 'Order must be marked ready by the kitchen first'
+                        : isPaid
+                          ? 'Mark order completed'
+                          : 'Select payment method first'
+                    }
                     onClick={() => update(o._id, { status: 'completed' }, o)}
                   >
-                    {isPaid ? 'Mark Completed' : 'Complete (Select Payment First)'}
+                    {o.status !== 'ready'
+                      ? 'Waiting for Kitchen (Ready)'
+                      : isPaid
+                        ? 'Mark Completed'
+                        : 'Complete (Select Payment First)'}
                   </button>
                 )}
-                {canManageStatus && !isFinal && (
+                {canManageStatus && !isFinal && !isPaid && (
                   <button
                     className="bill-btn danger"
                     style={{ background: 'var(--terracotta)', color: '#fff' }}

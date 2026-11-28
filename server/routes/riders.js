@@ -147,6 +147,9 @@ router.patch('/orders/:id/delivery-status', protect, authorize('rider'), async (
       throw new HttpError(409, `Cannot move delivery from ${o.deliveryStatus} to ${req.body.deliveryStatus}`);
     }
     if (req.body.deliveryStatus === 'delivered') {
+      if (o.status !== 'ready') {
+        throw new HttpError(409, 'Order must be marked ready by the kitchen before delivery can be completed');
+      }
       if (o.payment.status !== 'paid' || !['cash', 'card'].includes(o.payment.method)) {
         const pm = req.body.paymentMethod;
         if (!['cash', 'card'].includes(pm)) {

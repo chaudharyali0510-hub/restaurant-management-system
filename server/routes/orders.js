@@ -276,8 +276,16 @@ router.put('/:id', staff, async (req, res, next) => {
       if (!['confirmed', 'completed', 'cancelled'].includes(req.body.status)) {
         throw new HttpError(400, 'Allowed status updates are confirmed, completed, or cancelled');
       }
-      if (req.body.status === 'completed' && (o.payment.status !== 'paid' || !['cash', 'card'].includes(o.payment.method))) {
-        throw new HttpError(400, 'Select payment method (cash or card) before marking the order completed');
+      if (req.body.status === 'cancelled' && o.payment.status === 'paid') {
+        throw new HttpError(409, 'Paid orders cannot be cancelled');
+      }
+      if (req.body.status === 'completed') {
+        if (o.status !== 'ready') {
+          throw new HttpError(409, 'Order must be marked ready by the kitchen before it can be completed');
+        }
+        if (o.payment.status !== 'paid' || !['cash', 'card'].includes(o.payment.method)) {
+          throw new HttpError(400, 'Select payment method (cash or card) before marking the order completed');
+        }
       }
       o.status = req.body.status;
     }
