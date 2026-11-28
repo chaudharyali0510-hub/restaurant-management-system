@@ -1,7 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
-import { LogoutIcon } from '../../components/Icons';
+import {
+  CartIcon, PosIcon, TablesIcon, KitchenIcon, RidersIcon,
+  MenuDishIcon, InventoryIcon, UsersIcon, ReportsIcon, AiIcon,
+  SettingsIcon, BellIcon, LogoutIcon, HamburgerIcon,
+} from '../../components/Icons';
 import OrdersPanel from './OrdersPanel';
 import MenuPanel from './MenuPanel';
 import PosPanel from './PosPanel';
@@ -16,22 +21,48 @@ import RidersPanel from './RidersPanel';
 import RiderPanel from './RiderPanel';
 import SettingsPanel from './SettingsPanel';
 
+const NAV_META = {
+  Orders: { icon: <CartIcon />, group: 1, title: 'Orders', subtitle: 'Manage and track all your restaurant orders' },
+  POS: { icon: <PosIcon />, group: 1, title: 'Point of Sale', subtitle: 'Create dine-in and takeaway orders quickly' },
+  Tables: { icon: <TablesIcon />, group: 1, title: 'Tables', subtitle: 'Monitor floor seating, occupancy, and reservations' },
+  Kitchen: { icon: <KitchenIcon />, group: 1, title: 'Kitchen Queue', subtitle: 'Live preparation tickets from received to ready' },
+  Riders: { icon: <RidersIcon />, group: 1, title: 'Delivery Riders', subtitle: 'Assign deliveries and monitor rider availability' },
+  Deliveries: { icon: <RidersIcon />, group: 1, title: 'My Deliveries', subtitle: 'Track assigned deliveries and update your availability' },
+  Menu: { icon: <MenuDishIcon />, group: 2, title: 'Menu Management', subtitle: 'Manage categories, dishes, portions, add-ons & ingredients' },
+  Inventory: { icon: <InventoryIcon />, group: 2, title: 'Inventory', subtitle: 'Track ingredient stock levels and low-stock thresholds' },
+  Customers: { icon: <UsersIcon />, group: 2, title: 'Customers', subtitle: 'Customer directory, order counts, and purchase history' },
+  Staff: { icon: <UsersIcon />, group: 2, title: 'Staff & Approvals', subtitle: 'Manage team roles and manager approval requests' },
+  Reports: { icon: <ReportsIcon />, group: 3, title: 'Reports & Analytics', subtitle: 'Sales summaries, item performance, and CSV/PDF exports' },
+  AI: { icon: <AiIcon />, group: 3, title: 'AI Assistant', subtitle: 'Ask business questions grounded in live restaurant records' },
+  Settings: { icon: <SettingsIcon />, group: 3, title: 'Restaurant Settings', subtitle: 'Configure Cash/Card tax rates, hours, and restaurant profile' },
+};
+
+const initialsOf = (name) =>
+  String(name || 'U')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() || '')
+    .join('');
+
 export default function Dashboard() {
   const { token, user, logout } = useAuth();
   const role = user.role;
+
   const tabs = [];
   if (role === 'rider') {
     tabs.push('Deliveries');
   } else {
     if (['admin', 'manager', 'cashier', 'waiter'].includes(role)) tabs.push('Orders', 'POS', 'Tables');
     if (['admin', 'manager', 'kitchen'].includes(role)) tabs.push('Kitchen');
-    if (['admin', 'manager'].includes(role)) tabs.push('Riders', 'Menu', 'Inventory', 'Reports', 'AI');
+    if (['admin', 'manager'].includes(role)) tabs.push('Riders', 'Menu', 'Inventory');
     if (['admin', 'manager', 'cashier'].includes(role)) tabs.push('Customers');
-    if (['admin', 'manager'].includes(role)) tabs.push('Staff');
+    if (['admin', 'manager'].includes(role)) tabs.push('Staff', 'Reports', 'AI');
     if (role === 'admin') tabs.push('Settings');
   }
 
   const [tab, setTab] = useState(tabs[0]);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [badges, setBadges] = useState({ Inventory: 0, Staff: 0, Riders: 0 });
 
   const refreshBadges = useCallback(async () => {
@@ -66,35 +97,127 @@ export default function Dashboard() {
     return () => clearInterval(t);
   }, [refreshBadges, tab]);
 
+  const totalAlerts = (badges.Inventory || 0) + (badges.Staff || 0) + (badges.Riders || 0);
+  const meta = NAV_META[tab] || { title: tab, subtitle: '' };
+
+  const selectTab = (t) => {
+    setTab(t);
+    setSidebarOpen(false);
+  };
+
   return (
-    <>
-      <div className="row" style={{ marginBottom: 8 }}>
-        <h2 style={{ margin: 0 }}>{user.name} <span className="badge">{role}</span></h2>
-        <button className="icon-btn dark-icon-btn" onClick={logout} title="Log out" aria-label="Log out">
-          <LogoutIcon />
-        </button>
+    <div className="staff-shell">
+      {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
+
+      <aside className={sidebarOpen ? 'staff-sidebar open' : 'staff-sidebar'}>
+        <Link to="/" className="sidebar-brand" title="Back to storefront">
+          <div className="sidebar-arch" />
+          <div className="sidebar-brand-text">
+            <span>Bazm</span>
+            <span className="urdu">بزم</span>
+          </div>
+        </Link>
+
+        <nav className="sidebar-nav">
+          {[1, 2, 3].map((grp) => {
+            const grpTabs = tabs.filter((t) => NAV_META[t]?.group === grp);
+            if (grpTabs.length === 0) return null;
+            return (
+              <div className="sidebar-group" key={grp}>
+                {grpTabs.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    className={t === tab ? 'sidebar-item active' : 'sidebar-item'}
+                    onClick={() => selectTab(t)}
+                  >
+                    <span className="sidebar-icon">{NAV_META[t]?.icon}</span>
+                    <span className="sidebar-label">{t}</span>
+                    {badges[t] > 0 && <span className="sidebar-badge">{badges[t]}</span>}
+                  </button>
+                ))}
+              </div>
+            );
+          })}
+        </nav>
+
+        <div className="sidebar-footer">
+          <div className="sidebar-tagline">Good Food<br />Good Mood</div>
+        </div>
+      </aside>
+
+      <div className="staff-main">
+        <header className="staff-topbar">
+          <div className="row" style={{ gap: 10 }}>
+            <button
+              type="button"
+              className="topbar-icon-btn mobile-menu-btn"
+              aria-label="Open menu"
+              onClick={() => setSidebarOpen((o) => !o)}
+            >
+              <HamburgerIcon />
+            </button>
+            <Link to="/" className="topbar-store-link">View Storefront &rarr;</Link>
+          </div>
+
+          <div className="row" style={{ gap: 12 }}>
+            <button
+              type="button"
+              className="topbar-icon-btn"
+              title={totalAlerts > 0 ? `${totalAlerts} alerts (Inventory / Staff / Riders)` : 'No alerts'}
+              onClick={() => {
+                if (badges.Staff > 0 && tabs.includes('Staff')) selectTab('Staff');
+                else if (badges.Inventory > 0 && tabs.includes('Inventory')) selectTab('Inventory');
+                else if (badges.Riders > 0 && tabs.includes('Riders')) selectTab('Riders');
+              }}
+            >
+              <BellIcon />
+              {totalAlerts > 0 && <span className="topbar-dot" />}
+            </button>
+
+            <div className="topbar-user">
+              <span className="topbar-avatar">{initialsOf(user.name)}</span>
+              <span className="topbar-name">{user.name}</span>
+              <span className="topbar-role">{role}</span>
+            </div>
+
+            <button
+              type="button"
+              className="topbar-icon-btn topbar-logout"
+              onClick={logout}
+              title="Log out"
+              aria-label="Log out"
+            >
+              <LogoutIcon />
+            </button>
+          </div>
+        </header>
+
+        <div className="staff-content">
+          {tab !== 'Orders' && (
+            <div className="page-head">
+              <div>
+                <h1 className="page-title">{meta.title}</h1>
+                <p className="page-sub">{meta.subtitle}</p>
+              </div>
+            </div>
+          )}
+
+          {tab === 'Deliveries' && <RiderPanel />}
+          {tab === 'Orders' && <OrdersPanel onNewOrder={tabs.includes('POS') ? () => selectTab('POS') : null} />}
+          {tab === 'POS' && <PosPanel />}
+          {tab === 'Tables' && <TablesPanel />}
+          {tab === 'Kitchen' && <KitchenPanel />}
+          {tab === 'Riders' && <RidersPanel onChange={refreshBadges} />}
+          {tab === 'Menu' && <MenuPanel />}
+          {tab === 'Inventory' && <InventoryPanel onChange={refreshBadges} />}
+          {tab === 'Reports' && <ReportsPanel />}
+          {tab === 'AI' && <AiPanel />}
+          {tab === 'Customers' && <CustomersPanel />}
+          {tab === 'Staff' && <StaffPanel onChange={refreshBadges} />}
+          {tab === 'Settings' && <SettingsPanel />}
+        </div>
       </div>
-      <div className="chips">
-        {tabs.map((t) => (
-          <button key={t} className={t === tab ? 'chip on' : 'chip'} onClick={() => setTab(t)}>
-            {t}
-            {badges[t] > 0 && <span className="chip-badge">{badges[t]}</span>}
-          </button>
-        ))}
-      </div>
-      {tab === 'Deliveries' && <RiderPanel />}
-      {tab === 'Orders' && <OrdersPanel />}
-      {tab === 'POS' && <PosPanel />}
-      {tab === 'Tables' && <TablesPanel />}
-      {tab === 'Kitchen' && <KitchenPanel />}
-      {tab === 'Riders' && <RidersPanel onChange={refreshBadges} />}
-      {tab === 'Menu' && <MenuPanel />}
-      {tab === 'Inventory' && <InventoryPanel onChange={refreshBadges} />}
-      {tab === 'Reports' && <ReportsPanel />}
-      {tab === 'AI' && <AiPanel />}
-      {tab === 'Customers' && <CustomersPanel />}
-      {tab === 'Staff' && <StaffPanel onChange={refreshBadges} />}
-      {tab === 'Settings' && <SettingsPanel />}
-    </>
+    </div>
   );
 }

@@ -1,4 +1,4 @@
-import { Routes, Route, Link, Navigate, useNavigate } from 'react-router-dom';
+import { Routes, Route, Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { useCart } from './context/CartContext';
 import { TrackIcon, CartIcon, LoginIcon, LogoutIcon, StaffIcon } from './components/Icons';
@@ -28,12 +28,22 @@ export default function App() {
   const { user, logout } = useAuth();
   const { count } = useCart();
   const nav = useNavigate();
+  const location = useLocation();
   const isStaff = Boolean(user && user.role !== 'customer');
+  const isStaffPage = location.pathname.startsWith('/staff');
 
   const handleLogout = () => {
     logout();
     nav('/');
   };
+
+  if (isStaffPage) {
+    return (
+      <Routes>
+        <Route path="/staff/*" element={<StaffProtected><Dashboard /></StaffProtected>} />
+      </Routes>
+    );
+  }
 
   return (
     <div className="app-shell">
