@@ -147,6 +147,9 @@ router.patch('/orders/:id/delivery-status', protect, authorize('rider'), async (
     if (NEXT_DELIVERY[o.deliveryStatus] !== req.body.deliveryStatus) {
       throw new HttpError(409, `Cannot move delivery from ${o.deliveryStatus} to ${req.body.deliveryStatus}`);
     }
+    if (req.body.deliveryStatus === 'picked_up' && o.status !== 'ready') {
+      throw new HttpError(409, 'Order must be marked ready by the kitchen before pickup');
+    }
     if (req.body.deliveryStatus === 'delivered') {
       if (o.status !== 'ready') {
         throw new HttpError(409, 'Order must be marked ready by the kitchen before delivery can be completed');

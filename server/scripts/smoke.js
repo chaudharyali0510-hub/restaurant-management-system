@@ -281,10 +281,12 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   r = await call('PATCH', `/riders/orders/${delOrder._id}/delivery-status`, { deliveryStatus: 'picked_up' }, r2Token);
   ok('other rider cannot update order status (403)', r.status === 403);
   r = await call('PATCH', `/riders/orders/${delOrder._id}/delivery-status`, { deliveryStatus: 'picked_up' }, r1Token);
-  ok('assigned rider marks picked_up', r.status === 200 && r.body.deliveryStatus === 'picked_up');
+  ok('rider cannot pick up order before kitchen marks ready (409)', r.status === 409);
   await call('PUT', `/orders/${delOrder._id}`, { status: 'confirmed' }, admin);
   await call('PATCH', `/kitchen/orders/${delOrder._id}/status`, { status: 'preparing' }, kitchen);
   await call('PATCH', `/kitchen/orders/${delOrder._id}/status`, { status: 'ready' }, kitchen);
+  r = await call('PATCH', `/riders/orders/${delOrder._id}/delivery-status`, { deliveryStatus: 'picked_up' }, r1Token);
+  ok('assigned rider marks picked_up once ready', r.status === 200 && r.body.deliveryStatus === 'picked_up');
   r = await call('PUT', `/orders/${delOrder._id}`, { payment: { method: 'card', status: 'paid' } }, mgrToken);
   ok('manager cannot change payment on website delivery order (403)', r.status === 403);
   r = await call('PUT', `/orders/${delOrder._id}`, { status: 'completed' }, admin);

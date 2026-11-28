@@ -140,7 +140,13 @@ export default function RiderPanel() {
 
           <div className="order-actions">
             {o.deliveryStatus === 'assigned' && (
-              <button onClick={() => advance(o._id, 'picked_up')}>Mark Picked Up</button>
+              o.status === 'ready' ? (
+                <button onClick={() => advance(o._id, 'picked_up')}>Mark Picked Up</button>
+              ) : (
+                <button disabled title="Waiting for kitchen staff to mark this order ready">
+                  Waiting for Kitchen (Ready)
+                </button>
+              )
             )}
             {o.deliveryStatus === 'picked_up' && (
               o.status !== 'ready' ? (
