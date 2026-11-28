@@ -39,7 +39,8 @@ router.post('/', protect, placeLimiter, async (req, res, next) => {
 
     const lines = await priceLines(items);
     const subtotal = lines.reduce((s, l) => s + l.price * l.quantity, 0);
-    const total = subtotal + (orderType === 'delivery' ? settings.deliveryFee : 0);
+    const deliveryFee = orderType === 'delivery' ? settings.deliveryFee : 0;
+    const total = subtotal + deliveryFee;
 
     const order = await Order.create({
       reference: makeReference(),
@@ -49,6 +50,7 @@ router.post('/', protect, placeLimiter, async (req, res, next) => {
       items: lines,
       notes,
       subtotal,
+      deliveryFee,
       total,
       createdBy: req.user._id,
     });
@@ -167,10 +169,11 @@ router.put('/:id/items', staff, async (req, res, next) => {
     if (req.user.role === 'waiter' && o.source === 'website') throw new HttpError(403, 'Waiters cannot access website orders');
     if (!['pending', 'confirmed'].includes(o.status)) throw new HttpError(409, 'Order can no longer be edited');
     if (o.payment.status === 'paid') throw new HttpError(409, 'Paid orders cannot be edited');
-    const fee = (o.total || 0) - (o.subtotal || 0); // keep any delivery fee captured at order time
+    const fee = o.deliveryFee || 0;
     o.items = await priceLines(req.body.items);
     o.subtotal = o.items.reduce((s, l) => s + l.price * l.quantity, 0);
-    o.total = o.subtotal + fee;
+    o.taxAmount = Math.round((o.subtotal * (o.taxRate || 0)) / 100);
+    o.total = o.subtotal + fee + o.taxAmount;
     await o.save();
     res.json(o);
   } catch (e) {
@@ -197,6 +200,9 @@ router.get('/:id/bill', staff, async (req, res, next) => {
         amount: i.price * i.quantity,
       })),
       subtotal: o.subtotal,
+      deliveryFee: o.deliveryFee || 0,
+      taxRate: o.taxRate || 0,
+      taxAmount: o.taxAmount || 0,
       total: o.total,
       payment: o.payment,
     });
@@ -264,6 +270,12 @@ router.put('/:id', staff, async (req, res, next) => {
       if (!['admin', 'manager', 'cashier'].includes(req.user.role)) throw new HttpError(403, 'Only cashier/manager can record payments');
       if (req.body.payment.method) o.payment.method = req.body.payment.method;
       if (req.body.payment.status) o.payment.status = req.body.payment.status;
+      const settings = await Settings.get();
+      const method = o.payment.method;
+      const rate = method === 'cash' ? (settings.tax?.cash || 0) : method === 'card' ? (settings.tax?.card || 0) : 0;
+      o.taxRate = rate;
+      o.taxAmount = Math.round(((o.subtotal || 0) * rate) / 100);
+      o.total = (o.subtotal || 0) + (o.deliveryFee || 0) + o.taxAmount;
     }
     if (req.body.status) {
       if (!['admin', 'manager', 'cashier'].includes(req.user.role)) {

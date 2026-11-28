@@ -14,6 +14,7 @@ import ReportsPanel from './ReportsPanel';
 import AiPanel from './AiPanel';
 import RidersPanel from './RidersPanel';
 import RiderPanel from './RiderPanel';
+import SettingsPanel from './SettingsPanel';
 
 export default function Dashboard() {
   const { token, user, logout } = useAuth();
@@ -27,6 +28,7 @@ export default function Dashboard() {
     if (['admin', 'manager'].includes(role)) tabs.push('Riders', 'Menu', 'Inventory', 'Reports', 'AI');
     if (['admin', 'manager', 'cashier'].includes(role)) tabs.push('Customers');
     if (['admin', 'manager'].includes(role)) tabs.push('Staff');
+    if (role === 'admin') tabs.push('Settings');
   }
 
   const [tab, setTab] = useState(tabs[0]);
@@ -92,6 +94,7 @@ export default function Dashboard() {
       {tab === 'AI' && <AiPanel />}
       {tab === 'Customers' && <CustomersPanel />}
       {tab === 'Staff' && <StaffPanel onChange={refreshBadges} />}
+      {tab === 'Settings' && <SettingsPanel />}
     </>
   );
 }

@@ -327,6 +327,19 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   ok('order calculates server-side portion + add-ons price', r.status === 201 && r.body.total === (1800 + 300 + 150) * 2);
   r = await call('POST', '/orders', { customer, orderType: 'pickup', items: [{ menuItem: pizza._id, portion: 'Large (15")', addons: ['Gold Flakes'], quantity: 1 }] }, custToken);
   ok('order rejects unknown add-on (400)', r.status === 400);
+  // Admin-configurable differential tax for cash vs card
+  r = await call('PUT', '/settings', { tax: { cash: 16, card: 5 } }, mgrToken);
+  ok('manager cannot change tax settings (403)', r.status === 403);
+  r = await call('PUT', '/settings', { tax: { cash: 16, card: 5 } }, admin);
+  ok('admin configures different cash (16%) & card (5%) tax', r.status === 200 && r.body.tax.cash === 16 && r.body.tax.card === 5);
+  const taxOrder = (await call('POST', '/orders/pos', { orderType: 'takeaway', items: [{ menuItem: karahi._id, quantity: 1 }] }, posToken)).body;
+  r = await call('PUT', `/orders/${taxOrder._id}`, { payment: { method: 'cash', status: 'paid' } }, posToken);
+  ok('cash payment applies 16% tax to total', r.status === 200 && r.body.taxRate === 16 && r.body.taxAmount === Math.round(1800 * 0.16) && r.body.total === 1800 + Math.round(1800 * 0.16));
+  const taxOrder2 = (await call('POST', '/orders/pos', { orderType: 'takeaway', items: [{ menuItem: karahi._id, quantity: 1 }] }, posToken)).body;
+  r = await call('PUT', `/orders/${taxOrder2._id}`, { payment: { method: 'card', status: 'paid' } }, posToken);
+  ok('card payment applies 5% tax to total', r.status === 200 && r.body.taxRate === 5 && r.body.taxAmount === Math.round(1800 * 0.05) && r.body.total === 1800 + Math.round(1800 * 0.05));
+  r = await call('GET', `/orders/${taxOrder2._id}/bill`, null, posToken);
+  ok('bill includes taxRate and taxAmount', r.status === 200 && r.body.taxRate === 5 && r.body.taxAmount === 90);
   console.log(`\nAll ${n} checks passed`);
   server.close();
   await mongoose.connection.dropDatabase();

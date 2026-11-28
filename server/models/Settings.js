@@ -16,6 +16,10 @@ const settingsSchema = new mongoose.Schema(
       delivery: { type: Boolean, default: true },
     },
     deliveryFee: { type: Number, default: 0 },
+    tax: {
+      cash: { type: Number, default: 0, min: 0, max: 100 },
+      card: { type: Number, default: 0, min: 0, max: 100 },
+    },
   },
   { timestamps: true, collection: 'restaurantSettings' }
 );

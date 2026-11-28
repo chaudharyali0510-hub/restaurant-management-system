@@ -6,17 +6,21 @@ import { ReceiptIcon } from '../../components/Icons';
 export default function OrdersPanel() {
   const { token, user } = useAuth();
   const [orders, setOrders] = useState([]);
+  const [tax, setTax] = useState({ cash: 0, card: 0 });
   const [error, setError] = useState('');
   const canPay = ['admin', 'manager', 'cashier'].includes(user.role);
   const canManageStatus = ['admin', 'manager', 'cashier'].includes(user.role);
 
-  const load = useCallback(() => api('/orders', { token }).then(setOrders).catch((e) => setError(e.message)), [token]);
+  const load = useCallback(() => {
+    api('/orders', { token }).then(setOrders).catch((e) => setError(e.message));
+    api('/settings').then((s) => setTax({ cash: s.tax?.cash || 0, card: s.tax?.card || 0 })).catch(() => {});
+  }, [token]);
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, [load]);
 
   const update = async (id, body, order) => {
     setError('');
     if (body.status === 'completed' && order && (order.payment?.status !== 'paid' || !['cash', 'card'].includes(order.payment?.method))) {
-      setError(`Order ${order.reference}: please select a payment method (cash or card) before marking it completed.`);
+      setError(`Order ${order.reference}: please select Cash or Card payment before marking it completed.`);
       return;
     }
     try { await api(`/orders/${id}`, { method: 'PUT', token, body }); load(); } catch (e) { setError(e.message); }
@@ -27,7 +31,9 @@ export default function OrdersPanel() {
       const b = await api(`/orders/${id}/bill`, { token });
       const w = window.open('', '_blank', 'width=380,height=600');
       const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-      w.document.write(`<pre style="font-family:monospace">${esc(b.restaurant.name)}\n${esc(b.restaurant.address || '')}\n${esc(b.restaurant.phone || '')}\n--------------------------------\nOrder: ${esc(b.reference)}\n${new Date(b.date).toLocaleString()}\n${esc(b.orderType)}\n--------------------------------\n${b.lines.map((l) => `${l.quantity} x ${esc(l.name)}  @${l.price} = ${l.amount}`).join('\n')}\n--------------------------------\nTOTAL: Rs. ${b.total}\nPayment: ${esc(b.payment.method)} (${esc(b.payment.status)})</pre>`);
+      const feeLine = b.deliveryFee > 0 ? `Delivery: Rs. ${b.deliveryFee}\n` : '';
+      const taxLine = b.taxAmount > 0 ? `Tax (${b.taxRate}%): Rs. ${b.taxAmount}\n` : '';
+      w.document.write(`<pre style="font-family:monospace">${esc(b.restaurant.name)}\n${esc(b.restaurant.address || '')}\n${esc(b.restaurant.phone || '')}\n--------------------------------\nOrder: ${esc(b.reference)}\n${new Date(b.date).toLocaleString()}\n${esc(b.orderType)}\n--------------------------------\n${b.lines.map((l) => `${l.quantity} x ${esc(l.name)}  @${l.price} = ${l.amount}`).join('\n')}\n--------------------------------\nSubtotal: Rs. ${b.subtotal}\n${feeLine}${taxLine}TOTAL: Rs. ${b.total}\nPayment: ${esc(b.payment.method)} (${esc(b.payment.status)})</pre>`);
       w.document.close();
       w.print();
     } catch (e) { setError(e.message); }
@@ -49,12 +55,20 @@ export default function OrdersPanel() {
                   <span className="order-tag tag-source">{o.source.toUpperCase()}</span>
                   <span className="order-tag tag-type">{o.orderType}</span>
                   <span className="order-tag tag-waiter">Status: {o.status}</span>
+                  {isPaid && <span className="order-tag tag-source">Paid: {o.payment.method.toUpperCase()}</span>}
                   {o.table && <span className="order-tag tag-table">Table {o.table.number}</span>}
                   {o.waiter && <span className="order-tag tag-waiter">Waiter: {o.waiter.name}</span>}
                   {o.rider && <span className="order-tag tag-waiter">Rider: {o.rider.name}</span>}
                 </div>
               </div>
-              <strong className="order-total">Rs. {o.total}</strong>
+              <div style={{ textAlign: 'right' }}>
+                <strong className="order-total">Rs. {o.total}</strong>
+                {o.taxAmount > 0 && (
+                  <div className="muted" style={{ fontSize: '0.8rem' }}>
+                    Subtotal Rs. {o.subtotal} + Tax ({o.taxRate}%) Rs. {o.taxAmount}
+                  </div>
+                )}
+              </div>
             </div>
 
             {(o.customer?.name || o.customer?.phone) && (
@@ -94,7 +108,7 @@ export default function OrdersPanel() {
                         ? 'Order must be marked ready by the kitchen first'
                         : isPaid
                           ? 'Mark order completed'
-                          : 'Select payment method first'
+                          : 'Select Cash or Card payment first'
                     }
                     onClick={() => update(o._id, { status: 'completed' }, o)}
                   >
@@ -102,7 +116,7 @@ export default function OrdersPanel() {
                       ? 'Waiting for Kitchen (Ready)'
                       : isPaid
                         ? 'Mark Completed'
-                        : 'Complete (Select Payment First)'}
+                        : 'Complete (Pay First)'}
                   </button>
                 )}
                 {canManageStatus && !isFinal && !isPaid && (
@@ -120,18 +134,29 @@ export default function OrdersPanel() {
                 <ReceiptIcon /> Print Bill
               </button>
 
-              {canPay && (
-                <label className="order-control">
-                  <span>Payment ({o.payment.status})</span>
-                  <select
-                    value={o.payment.method}
-                    onChange={(e) => update(o._id, { payment: { method: e.target.value, status: e.target.value === 'unpaid' ? 'unpaid' : 'paid' } }, o)}
+              {canPay && !isFinal && (
+                <div className="row" style={{ gap: 10 }}>
+                  <button
+                    className="bill-btn"
+                    style={{
+                      background: o.payment?.method === 'cash' && isPaid ? 'var(--forest)' : 'var(--emerald)',
+                      color: '#fff',
+                    }}
+                    onClick={() => update(o._id, { payment: { method: 'cash', status: 'paid' } }, o)}
                   >
-                    <option value="unpaid">unpaid</option>
-                    <option value="cash">cash</option>
-                    <option value="card">card</option>
-                  </select>
-                </label>
+                    {o.payment?.method === 'cash' && isPaid ? '✓ Paid Cash' : `Pay Cash${tax.cash > 0 ? ` (${tax.cash}% tax)` : ''}`}
+                  </button>
+                  <button
+                    className="bill-btn"
+                    style={{
+                      background: o.payment?.method === 'card' && isPaid ? 'var(--forest)' : 'var(--gold)',
+                      color: o.payment?.method === 'card' && isPaid ? '#fff' : 'var(--forest)',
+                    }}
+                    onClick={() => update(o._id, { payment: { method: 'card', status: 'paid' } }, o)}
+                  >
+                    {o.payment?.method === 'card' && isPaid ? '✓ Paid Card' : `Pay Card${tax.card > 0 ? ` (${tax.card}% tax)` : ''}`}
+                  </button>
+                </div>
               )}
             </div>
           </div>

@@ -31,6 +31,9 @@ const orderSchema = new mongoose.Schema(
     stockDeducted: { type: Boolean, default: false },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     subtotal: Number,
+    deliveryFee: { type: Number, default: 0 },
+    taxRate: { type: Number, default: 0 },
+    taxAmount: { type: Number, default: 0 },
     total: Number,
     status: { type: String, enum: STATUSES, default: 'pending' },
     payment: {

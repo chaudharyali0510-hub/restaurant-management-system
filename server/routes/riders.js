@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const User = require('../models/User');
 const Order = require('../models/Order');
+const Settings = require('../models/Settings');
 const { protect, authorize } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
 
@@ -155,7 +156,12 @@ router.patch('/orders/:id/delivery-status', protect, authorize('rider'), async (
         if (!['cash', 'card'].includes(pm)) {
           throw new HttpError(400, 'Select payment method (cash or card) before completing delivery');
         }
+        const settings = await Settings.get();
+        const rate = pm === 'cash' ? (settings.tax?.cash || 0) : (settings.tax?.card || 0);
         o.payment = { method: pm, status: 'paid' };
+        o.taxRate = rate;
+        o.taxAmount = Math.round(((o.subtotal || 0) * rate) / 100);
+        o.total = (o.subtotal || 0) + (o.deliveryFee || 0) + o.taxAmount;
       }
       if (o.status !== 'cancelled') o.status = 'completed';
     }
