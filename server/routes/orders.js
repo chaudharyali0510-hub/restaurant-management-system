@@ -266,7 +266,16 @@ router.put('/:id', staff, async (req, res, next) => {
       if (req.body.payment.status) o.payment.status = req.body.payment.status;
     }
     if (req.body.status) {
+      if (!['admin', 'manager', 'cashier'].includes(req.user.role)) {
+        throw new HttpError(403, 'Only admin, manager, or cashier can confirm, complete, or cancel orders');
+      }
       if (!Order.STATUSES.includes(req.body.status)) throw new HttpError(400, 'Invalid status');
+      if (['preparing', 'ready'].includes(req.body.status)) {
+        throw new HttpError(403, 'Only kitchen staff can mark orders as preparing or ready');
+      }
+      if (!['confirmed', 'completed', 'cancelled'].includes(req.body.status)) {
+        throw new HttpError(400, 'Allowed status updates are confirmed, completed, or cancelled');
+      }
       if (req.body.status === 'completed' && (o.payment.status !== 'paid' || !['cash', 'card'].includes(o.payment.method))) {
         throw new HttpError(400, 'Select payment method (cash or card) before marking the order completed');
       }

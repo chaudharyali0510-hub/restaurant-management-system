@@ -1,36 +1,49 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import { api } from '../../services/api';
 
 export default function Track() {
   const { reference } = useParams();
   const [ref, setRef] = useState(reference || '');
+  const [activeRef, setActiveRef] = useState(reference || '');
   const [order, setOrder] = useState(null);
   const [error, setError] = useState('');
 
-  const lookup = async (r) => {
+  const lookup = useCallback(async (r) => {
+    const clean = r.trim();
+    if (!clean) return;
     setError('');
-    setOrder(null);
     try {
-      setOrder(await api(`/orders/track/${encodeURIComponent(r.trim())}`));
+      setOrder(await api(`/orders/track/${encodeURIComponent(clean)}`));
+      setActiveRef(clean);
     } catch (e) {
+      setOrder(null);
       setError(e.message);
     }
-  };
+  }, []);
 
-  useEffect(() => { if (reference) lookup(reference); }, [reference]); // eslint-disable-line
+  useEffect(() => {
+    if (reference) lookup(reference);
+  }, [reference, lookup]);
+
+  // Auto-refresh live status every 5 seconds while tracking an active order.
+  useEffect(() => {
+    if (!activeRef) return undefined;
+    const t = setInterval(() => lookup(activeRef), 5000);
+    return () => clearInterval(t);
+  }, [activeRef, lookup]);
 
   return (
     <div className="panel">
       <h2>Track your order</h2>
       <form className="row" onSubmit={(e) => { e.preventDefault(); lookup(ref); }}>
-        <input placeholder="RMS-YYYYMMDD-XXXXXX" value={ref} onChange={(e) => setRef(e.target.value)} required />
+        <input placeholder="RMS-YYYYMMDD-XXXXXX" value={ref} onChange={(e) => setRef(e.target.value)} required style={{ flex: 1 }} />
         <button>Check</button>
       </form>
       {error && <p className="error">{error}</p>}
       {order && (
-        <div>
-          <h3>Status: <span className="badge">{order.status}</span></h3>
+        <div style={{ marginTop: 16 }}>
+          <h3>Status: <span className="order-tag tag-source">{order.status}</span></h3>
           <ul>
             {order.items.map((i, n) => (
               <li key={n}>
@@ -40,8 +53,8 @@ export default function Track() {
               </li>
             ))}
           </ul>
-          <p>Total: Rs. {order.total}</p>
-          <p className="muted">Auto-refreshes when you press Check.</p>
+          <p><strong>Total: Rs. {order.total}</strong></p>
+          <p className="muted">Live status refreshes automatically every 5 seconds.</p>
         </div>
       )}
     </div>

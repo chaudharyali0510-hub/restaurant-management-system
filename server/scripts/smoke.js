@@ -126,6 +126,12 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   ok('new POS order appears with notes/source', r.body.some((o) => o._id === kid && o.notes === 'no onions' && o.source === 'pos'));
   r = await call('PATCH', `/kitchen/orders/${kid}/status`, { status: 'ready' }, kitchen);
   ok('kitchen cannot skip preparing (409)', r.status === 409);
+  r = await call('PATCH', `/kitchen/orders/${kid}/status`, { status: 'preparing' }, admin);
+  ok('admin cannot mark order preparing in kitchen (403)', r.status === 403);
+  r = await call('PUT', `/orders/${kid}`, { status: 'preparing' }, admin);
+  ok('admin cannot mark order preparing in orders (403)', r.status === 403);
+  r = await call('PUT', `/orders/${kid}`, { status: 'ready' }, posToken);
+  ok('cashier cannot mark order ready (403)', r.status === 403);
   r = await call('PATCH', `/kitchen/orders/${kid}/status`, { status: 'preparing' }, kitchen);
   ok('received -> preparing', r.status === 200 && r.body.status === 'preparing');
   r = await call('PATCH', `/kitchen/orders/${kid}/status`, { status: 'ready' }, kitchen);

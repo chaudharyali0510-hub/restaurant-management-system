@@ -9,7 +9,8 @@ const COLS = [
 ];
 
 export default function KitchenPanel() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const isKitchen = user?.role === 'kitchen';
   const [orders, setOrders] = useState([]);
   const [error, setError] = useState('');
 
@@ -23,6 +24,11 @@ export default function KitchenPanel() {
 
   return (
     <div>
+      {!isKitchen && (
+        <div className="panel notice-banner">
+          <strong>Live Kitchen Queue (Read-only)</strong> — Only Kitchen Staff can mark orders as Preparing or Ready.
+        </div>
+      )}
       {error && <p className="error">{error}</p>}
       <div className="kitchen">
         {COLS.map((c) => (
@@ -46,7 +52,7 @@ export default function KitchenPanel() {
                 </ul>
                 {o.notes && <p className="note">Note: {o.notes}</p>}
                 <p className="muted">{new Date(o.createdAt).toLocaleTimeString()}</p>
-                {c.next && <button onClick={() => move(o._id, c.next)}>{c.label}</button>}
+                {isKitchen && c.next && <button onClick={() => move(o._id, c.next)}>{c.label}</button>}
               </div>
             ))}
           </div>

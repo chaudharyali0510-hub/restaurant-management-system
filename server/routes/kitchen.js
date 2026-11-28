@@ -35,6 +35,9 @@ const NEXT = { confirmed: 'preparing', preparing: 'ready' };
 
 router.patch('/orders/:id/status', async (req, res, next) => {
   try {
+    if (req.user.role !== 'kitchen') {
+      throw new HttpError(403, 'Only kitchen staff can mark orders as preparing or ready');
+    }
     const o = await Order.findById(req.params.id);
     if (!o) throw new HttpError(404, 'Order not found');
     if (NEXT[o.status] !== req.body.status) throw new HttpError(409, `Cannot move order from ${o.status} to ${req.body.status}`);
