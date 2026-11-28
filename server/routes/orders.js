@@ -282,8 +282,12 @@ router.put('/:id', staff, async (req, res, next) => {
     const o = await Order.findById(req.params.id);
     if (!o) throw new HttpError(404, 'Order not found');
     if (req.user.role === 'waiter' && o.source === 'website') throw new HttpError(403, 'Waiters cannot access website orders');
+    const isWebsiteDelivery = o.source === 'website' && o.orderType === 'delivery';
     if (req.body.payment) {
       if (!['admin', 'manager', 'cashier'].includes(req.user.role)) throw new HttpError(403, 'Only cashier/manager can record payments');
+      if (isWebsiteDelivery) {
+        throw new HttpError(403, 'Payment option for website delivery orders is already chosen by the customer');
+      }
       if (req.body.payment.method) o.payment.method = req.body.payment.method;
       if (req.body.payment.status) o.payment.status = req.body.payment.status;
       const settings = await Settings.get();
@@ -308,6 +312,9 @@ router.put('/:id', staff, async (req, res, next) => {
         throw new HttpError(409, 'Paid orders cannot be cancelled');
       }
       if (req.body.status === 'completed') {
+        if (isWebsiteDelivery) {
+          throw new HttpError(403, 'Website delivery orders must be assigned to a rider and completed by the rider');
+        }
         if (o.status !== 'ready') {
           throw new HttpError(409, 'Order must be marked ready by the kitchen before it can be completed');
         }

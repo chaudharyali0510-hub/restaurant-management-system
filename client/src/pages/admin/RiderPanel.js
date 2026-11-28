@@ -147,6 +147,10 @@ export default function RiderPanel() {
                 <span className="order-tag tag-table">Waiting for Kitchen (Ready)</span>
               ) : o.payment?.status === 'paid' ? (
                 <button className="gold" onClick={() => advance(o._id, 'delivered')}>Mark Delivered</button>
+              ) : ['cash', 'card'].includes(o.payment?.method) ? (
+                <button className="gold" onClick={() => advance(o._id, 'delivered')}>
+                  Confirm {o.payment.method.toUpperCase()} Collected &amp; Mark Delivered
+                </button>
               ) : (
                 <div className="row" style={{ gap: 10 }}>
                   <button onClick={() => advance(o._id, 'delivered', 'cash')}>

@@ -151,17 +151,22 @@ router.patch('/orders/:id/delivery-status', protect, authorize('rider'), async (
       if (o.status !== 'ready') {
         throw new HttpError(409, 'Order must be marked ready by the kitchen before delivery can be completed');
       }
-      if (o.payment.status !== 'paid' || !['cash', 'card'].includes(o.payment.method)) {
-        const pm = req.body.paymentMethod;
-        if (!['cash', 'card'].includes(pm)) {
-          throw new HttpError(400, 'Select payment method (cash or card) before completing delivery');
+      if (o.payment.status !== 'paid') {
+        if (['cash', 'card'].includes(o.payment.method)) {
+          // Website delivery already has the customer's chosen payment method & tax applied.
+          o.payment.status = 'paid';
+        } else {
+          const pm = req.body.paymentMethod;
+          if (!['cash', 'card'].includes(pm)) {
+            throw new HttpError(400, 'Select payment method (cash or card) before completing delivery');
+          }
+          const settings = await Settings.get();
+          const rate = pm === 'cash' ? (settings.tax?.cash || 0) : (settings.tax?.card || 0);
+          o.payment = { method: pm, status: 'paid' };
+          o.taxRate = rate;
+          o.taxAmount = Math.round(((o.subtotal || 0) * rate) / 100);
+          o.total = (o.subtotal || 0) + (o.deliveryFee || 0) + o.taxAmount;
         }
-        const settings = await Settings.get();
-        const rate = pm === 'cash' ? (settings.tax?.cash || 0) : (settings.tax?.card || 0);
-        o.payment = { method: pm, status: 'paid' };
-        o.taxRate = rate;
-        o.taxAmount = Math.round(((o.subtotal || 0) * rate) / 100);
-        o.total = (o.subtotal || 0) + (o.deliveryFee || 0) + o.taxAmount;
       }
       if (o.status !== 'cancelled') o.status = 'completed';
     }

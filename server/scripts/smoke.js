@@ -285,10 +285,12 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   await call('PUT', `/orders/${delOrder._id}`, { status: 'confirmed' }, admin);
   await call('PATCH', `/kitchen/orders/${delOrder._id}/status`, { status: 'preparing' }, kitchen);
   await call('PATCH', `/kitchen/orders/${delOrder._id}/status`, { status: 'ready' }, kitchen);
+  r = await call('PUT', `/orders/${delOrder._id}`, { payment: { method: 'card', status: 'paid' } }, mgrToken);
+  ok('manager cannot change payment on website delivery order (403)', r.status === 403);
+  r = await call('PUT', `/orders/${delOrder._id}`, { status: 'completed' }, admin);
+  ok('staff cannot complete website delivery order directly (403)', r.status === 403);
   r = await call('PATCH', `/riders/orders/${delOrder._id}/delivery-status`, { deliveryStatus: 'delivered' }, r1Token);
-  ok('rider cannot complete unpaid delivery without payment method (400)', r.status === 400);
-  r = await call('PATCH', `/riders/orders/${delOrder._id}/delivery-status`, { deliveryStatus: 'delivered', paymentMethod: 'cash' }, r1Token);
-  ok('assigned rider records payment & marks delivered -> completes order', r.status === 200 && r.body.deliveryStatus === 'delivered' && r.body.status === 'completed' && r.body.payment.status === 'paid');
+  ok('assigned rider confirms customer payment & marks delivered -> completes order', r.status === 200 && r.body.deliveryStatus === 'delivered' && r.body.status === 'completed' && r.body.payment.status === 'paid');
   r = await call('GET', '/orders', null, r1Token);
   ok('rider blocked from general staff orders (403)', r.status === 403);
   // Category full CRUD

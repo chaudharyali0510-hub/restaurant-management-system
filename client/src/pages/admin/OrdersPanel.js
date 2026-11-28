@@ -11,7 +11,7 @@ const FILTERS = [
   { key: 'cancelled', label: 'Cancelled' },
 ];
 
-export default function OrdersPanel({ onNewOrder }) {
+export default function OrdersPanel({ onNewOrder, onAssignRider }) {
   const { token, user } = useAuth();
   const [orders, setOrders] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
@@ -86,6 +86,7 @@ export default function OrdersPanel({ onNewOrder }) {
 
   const isPaid = Boolean(selected && selected.payment?.status === 'paid' && ['cash', 'card'].includes(selected.payment?.method));
   const isFinal = Boolean(selected && ['completed', 'cancelled'].includes(selected.status));
+  const isWebsiteDelivery = Boolean(selected && selected.source === 'website' && selected.orderType === 'delivery');
 
   const renderDetailContent = (isModal) => {
     if (!selected) return null;
@@ -134,7 +135,11 @@ export default function OrdersPanel({ onNewOrder }) {
             <div className="order-tags" style={{ marginTop: 6 }}>
               <span className="order-tag tag-source">{selected.source.toUpperCase()}</span>
               <span className="order-tag tag-type">{selected.orderType}</span>
-              {isPaid && <span className="order-tag tag-source">Paid: {selected.payment.method.toUpperCase()}</span>}
+              {isPaid ? (
+                <span className="order-tag tag-source">Paid: {selected.payment.method.toUpperCase()}</span>
+              ) : isWebsiteDelivery && ['cash', 'card'].includes(selected.payment?.method) ? (
+                <span className="order-tag tag-type">Customer chose: {selected.payment.method.toUpperCase()}</span>
+              ) : null}
               {selected.table && <span className="order-tag tag-table">Table {selected.table.number}</span>}
               {selected.waiter && <span className="order-tag tag-waiter">Waiter: {selected.waiter.name}</span>}
               {selected.rider && <span className="order-tag tag-waiter">Rider: {selected.rider.name}</span>}
@@ -185,7 +190,7 @@ export default function OrdersPanel({ onNewOrder }) {
             </div>
           </div>
 
-          {canPay && !isFinal && (
+          {canPay && !isFinal && !isWebsiteDelivery && (
             <div className="detail-pay-row">
               <button
                 type="button"
@@ -220,25 +225,41 @@ export default function OrdersPanel({ onNewOrder }) {
             )}
 
             {canManageStatus && !isFinal && selected.status !== 'pending' && (
-              <button
-                type="button"
-                className="btn-amber"
-                disabled={selected.status !== 'ready' || !isPaid}
-                title={
-                  selected.status !== 'ready'
-                    ? 'Order must be marked ready by the kitchen first'
+              isWebsiteDelivery ? (
+                selected.rider ? (
+                  <button type="button" className="btn-amber" disabled title="Rider will complete this delivery">
+                    Rider: {selected.rider.name}
+                  </button>
+                ) : onAssignRider ? (
+                  <button type="button" className="btn-amber" onClick={onAssignRider}>
+                    Assign to Rider
+                  </button>
+                ) : (
+                  <button type="button" className="btn-amber" disabled>
+                    Awaiting Rider
+                  </button>
+                )
+              ) : (
+                <button
+                  type="button"
+                  className="btn-amber"
+                  disabled={selected.status !== 'ready' || !isPaid}
+                  title={
+                    selected.status !== 'ready'
+                      ? 'Order must be marked ready by the kitchen first'
+                      : isPaid
+                        ? 'Mark order completed'
+                        : 'Select Cash or Card payment first'
+                  }
+                  onClick={() => update(selected._id, { status: 'completed' }, selected)}
+                >
+                  {selected.status !== 'ready'
+                    ? 'Waiting: Ready'
                     : isPaid
-                      ? 'Mark order completed'
-                      : 'Select Cash or Card payment first'
-                }
-                onClick={() => update(selected._id, { status: 'completed' }, selected)}
-              >
-                {selected.status !== 'ready'
-                  ? 'Waiting: Ready'
-                  : isPaid
-                    ? '✓ Mark Completed'
-                    : 'Pay First'}
-              </button>
+                      ? '✓ Mark Completed'
+                      : 'Pay First'}
+                </button>
+              )
             )}
           </div>
 

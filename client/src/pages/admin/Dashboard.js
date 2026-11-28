@@ -204,7 +204,12 @@ export default function Dashboard() {
           )}
 
           {tab === 'Deliveries' && <RiderPanel />}
-          {tab === 'Orders' && <OrdersPanel onNewOrder={tabs.includes('POS') ? () => selectTab('POS') : null} />}
+          {tab === 'Orders' && (
+            <OrdersPanel
+              onNewOrder={tabs.includes('POS') ? () => selectTab('POS') : null}
+              onAssignRider={tabs.includes('Riders') ? () => selectTab('Riders') : null}
+            />
+          )}
           {tab === 'POS' && <PosPanel />}
           {tab === 'Tables' && <TablesPanel />}
           {tab === 'Kitchen' && <KitchenPanel />}
