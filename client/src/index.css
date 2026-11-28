@@ -981,6 +981,7 @@ button.gold:hover:not(:disabled) {
 }
 
 .modal-box {
+  position: relative;
   width: 100%;
   max-width: 520px;
   max-height: 90vh;
@@ -990,6 +991,14 @@ button.gold:hover:not(:disabled) {
   border-radius: 18px;
   padding: 22px 24px;
   box-shadow: 0 20px 48px rgba(18, 62, 58, 0.32);
+}
+
+.modal-with-close {
+  padding-top: 28px;
+}
+
+.modal-with-close .order-header {
+  padding-right: 42px;
 }
 
 .modal-section {
@@ -1121,6 +1130,10 @@ button.gold:hover:not(:disabled) {
 }
 
 .modal-close-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
   width: 34px;
   height: 34px;
   padding: 0;

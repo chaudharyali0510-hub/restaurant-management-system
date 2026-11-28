@@ -64,7 +64,7 @@ export default function OrdersPanel() {
   const isPaid = Boolean(selected && selected.payment?.status === 'paid' && ['cash', 'card'].includes(selected.payment?.method));
   const isFinal = Boolean(selected && ['completed', 'cancelled'].includes(selected.status));
 
-  const renderDetailContent = (showClose) => {
+  const renderDetailContent = () => {
     if (!selected) return null;
     return (
       <>
@@ -81,19 +81,7 @@ export default function OrdersPanel() {
               {selected.rider && <span className="order-tag tag-waiter">Rider: {selected.rider.name}</span>}
             </div>
           </div>
-          <div className="row" style={{ gap: 10 }}>
-            <strong className="order-total" style={{ fontSize: '1.35rem' }}>Rs. {selected.total}</strong>
-            {showClose && (
-              <button
-                type="button"
-                className="sm danger modal-close-btn"
-                aria-label="Close order details"
-                onClick={() => setMobileOpen(false)}
-              >
-                &times;
-              </button>
-            )}
-          </div>
+          <strong className="order-total" style={{ fontSize: '1.35rem' }}>Rs. {selected.total}</strong>
         </div>
 
         <p className="muted" style={{ fontSize: '0.85rem', margin: '8px 0 0' }}>
@@ -267,17 +255,25 @@ export default function OrdersPanel() {
           {/* Right column (desktop): selected order full details & actions */}
           {selected && (
             <div className="panel order-card orders-detail orders-detail-desktop">
-              {renderDetailContent(false)}
+              {renderDetailContent()}
             </div>
           )}
         </div>
       )}
 
-      {/* Popup modal (small screens only) with cross close button */}
+      {/* Popup modal (small screens only) with top-right cross close button */}
       {mobileOpen && selected && (
         <div className="modal-backdrop orders-detail-modal" onClick={() => setMobileOpen(false)}>
-          <div className="modal-box order-card" onClick={(e) => e.stopPropagation()}>
-            {renderDetailContent(true)}
+          <div className="modal-box order-card modal-with-close" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="sm danger modal-close-btn"
+              aria-label="Close order details"
+              onClick={() => setMobileOpen(false)}
+            >
+              &times;
+            </button>
+            {renderDetailContent()}
           </div>
         </div>
       )}
