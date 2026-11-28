@@ -164,7 +164,7 @@ h1, h2, h3 {
 /* Main Container */
 .container {
   width: 100%;
-  max-width: 1180px;
+  max-width: 1380px;
   margin: 0 auto;
   padding: 24px 24px 64px;
   flex: 1;
@@ -1035,60 +1035,70 @@ button.gold:hover:not(:disabled) {
   font-size: 0.88rem;
 }
 
-/* Orders Master-Detail Split Layout */
+/* Orders Master-Detail Split Layout: 3-column e-commerce cards on left + sticky detail panel on right */
 .orders-split {
   display: grid;
-  grid-template-columns: minmax(290px, 380px) 1fr;
-  gap: 20px;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  gap: 22px;
   align-items: start;
 }
 
 .orders-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-height: calc(100vh - 220px);
-  overflow-y: auto;
-  padding-right: 4px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  align-content: start;
 }
 
 .order-summary-card {
   width: 100%;
+  min-height: 150px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
   text-align: left;
   background: var(--surface);
   color: var(--forest);
   border: 1.5px solid var(--border);
+  border-top: 4px solid var(--gold);
   border-radius: 14px;
-  padding: 14px 16px;
+  padding: 15px 16px;
   font-weight: 400;
-  box-shadow: 0 2px 8px rgba(18, 62, 58, 0.05);
-  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
+  box-shadow: 0 3px 10px rgba(18, 62, 58, 0.06);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.14s ease;
 }
 
 .order-summary-card:hover:not(:disabled) {
   background: var(--surface);
   color: var(--forest);
-  border-color: var(--gold);
-  box-shadow: 0 6px 16px rgba(18, 62, 58, 0.1);
-  transform: translateY(-1px);
+  border-color: var(--emerald);
+  border-top-color: var(--emerald);
+  box-shadow: 0 10px 22px rgba(18, 62, 58, 0.12);
+  transform: translateY(-3px);
 }
 
 .order-summary-card.active {
   border-color: var(--emerald);
-  border-left: 5px solid var(--emerald);
-  background: linear-gradient(90deg, rgba(7, 91, 70, 0.06), var(--surface) 40%);
-  box-shadow: 0 6px 18px rgba(7, 91, 70, 0.14);
+  border-top: 4px solid var(--emerald);
+  background: linear-gradient(180deg, rgba(7, 91, 70, 0.07), var(--surface) 45%);
+  box-shadow: 0 10px 24px rgba(7, 91, 70, 0.18);
+}
+
+.order-summary-card .order-ref {
+  font-size: 0.92rem;
+  word-break: break-all;
 }
 
 .order-summary-card .order-tag {
-  padding: 3px 10px;
-  font-size: 0.76rem;
+  padding: 3px 9px;
+  font-size: 0.74rem;
 }
 
 .orders-detail {
   position: sticky;
   top: 86px;
   margin-bottom: 0;
+  border-top: 4px solid var(--emerald);
 }
 
 .detail-section {
@@ -1097,14 +1107,29 @@ button.gold:hover:not(:disabled) {
   border-top: 1px solid var(--border);
 }
 
+@media (max-width: 1180px) {
+  .orders-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .orders-split {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+}
+
 @media (max-width: 860px) {
   .orders-split {
     grid-template-columns: 1fr;
   }
   .orders-list {
-    max-height: 360px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .orders-detail {
     position: static;
+  }
+}
+
+@media (max-width: 560px) {
+  .orders-list {
+    grid-template-columns: 1fr;
   }
 }
