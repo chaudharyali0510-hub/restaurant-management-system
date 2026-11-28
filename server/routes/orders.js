@@ -23,6 +23,8 @@ const makeReference = () => {
 router.post('/', protect, placeLimiter, async (req, res, next) => {
   try {
     const { orderType, items, notes } = req.body;
+    const paymentMethod = req.body.paymentMethod || 'cash';
+    if (!['cash', 'card'].includes(paymentMethod)) throw new HttpError(400, 'paymentMethod must be cash or card');
     const customer = {
       name: req.body.customer?.name || req.user.name,
       phone: req.body.customer?.phone || req.user.phone,
@@ -40,7 +42,9 @@ router.post('/', protect, placeLimiter, async (req, res, next) => {
     const lines = await priceLines(items);
     const subtotal = lines.reduce((s, l) => s + l.price * l.quantity, 0);
     const deliveryFee = orderType === 'delivery' ? settings.deliveryFee : 0;
-    const total = subtotal + deliveryFee;
+    const taxRate = paymentMethod === 'card' ? (settings.tax?.card || 0) : (settings.tax?.cash || 0);
+    const taxAmount = Math.round((subtotal * taxRate) / 100);
+    const total = subtotal + deliveryFee + taxAmount;
 
     const order = await Order.create({
       reference: makeReference(),
@@ -51,12 +55,24 @@ router.post('/', protect, placeLimiter, async (req, res, next) => {
       notes,
       subtotal,
       deliveryFee,
+      taxRate,
+      taxAmount,
       total,
+      payment: { method: paymentMethod, status: 'unpaid' },
       createdBy: req.user._id,
     });
     await upsertCustomer(order.customer);
     notifyOrder(order, 'order.created');
-    res.status(201).json({ reference: order.reference, total: order.total, status: order.status });
+    res.status(201).json({
+      reference: order.reference,
+      subtotal: order.subtotal,
+      deliveryFee: order.deliveryFee,
+      taxRate: order.taxRate,
+      taxAmount: order.taxAmount,
+      total: order.total,
+      paymentMethod,
+      status: order.status,
+    });
   } catch (e) {
     next(e);
   }

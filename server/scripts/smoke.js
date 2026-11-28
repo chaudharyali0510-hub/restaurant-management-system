@@ -340,6 +340,10 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   ok('card payment applies 5% tax to total', r.status === 200 && r.body.taxRate === 5 && r.body.taxAmount === Math.round(1800 * 0.05) && r.body.total === 1800 + Math.round(1800 * 0.05));
   r = await call('GET', `/orders/${taxOrder2._id}/bill`, null, posToken);
   ok('bill includes taxRate and taxAmount', r.status === 200 && r.body.taxRate === 5 && r.body.taxAmount === 90);
+  r = await call('POST', '/orders', { customer, orderType: 'pickup', paymentMethod: 'cash', items: [{ menuItem: karahi._id, quantity: 1 }] }, custToken);
+  ok('website cash order includes 16% tax in total', r.status === 201 && r.body.taxRate === 16 && r.body.taxAmount === 288 && r.body.total === 2088);
+  r = await call('POST', '/orders', { customer, orderType: 'pickup', paymentMethod: 'card', items: [{ menuItem: karahi._id, quantity: 1 }] }, custToken);
+  ok('website card order includes 5% tax in total', r.status === 201 && r.body.taxRate === 5 && r.body.taxAmount === 90 && r.body.total === 1890);
   console.log(`\nAll ${n} checks passed`);
   server.close();
   await mongoose.connection.dropDatabase();

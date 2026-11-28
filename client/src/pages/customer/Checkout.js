@@ -12,6 +12,7 @@ export default function Checkout() {
     name: user?.name || '',
     phone: user?.phone || '',
     orderType: 'pickup',
+    paymentMethod: 'cash',
     address: '',
     notes: '',
   });
@@ -22,7 +23,13 @@ export default function Checkout() {
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
   useEffect(() => { api('/settings').then(setSettings).catch(() => {}); }, []);
-  const fee = form.orderType === 'delivery' && settings ? settings.deliveryFee : 0;
+
+  const fee = form.orderType === 'delivery' && settings ? settings.deliveryFee || 0 : 0;
+  const cashTax = settings?.tax?.cash || 0;
+  const cardTax = settings?.tax?.card || 0;
+  const taxRate = form.paymentMethod === 'card' ? cardTax : cashTax;
+  const taxAmount = Math.round((subtotal * taxRate) / 100);
+  const grandTotal = subtotal + fee + taxAmount;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -35,6 +42,7 @@ export default function Checkout() {
         body: {
           customer: { name: form.name, phone: form.phone, address: form.address },
           orderType: form.orderType,
+          paymentMethod: form.paymentMethod,
           notes: form.notes,
           items: items.map((i) => ({
             menuItem: i._id,
@@ -58,7 +66,11 @@ export default function Checkout() {
       <div className="panel">
         <h2>Order placed</h2>
         <p>Your order reference: <strong>{done.reference}</strong></p>
-        <p>Total: Rs. {done.total}</p>
+        <p>Payment method: <strong style={{ textTransform: 'capitalize' }}>{done.paymentMethod}</strong></p>
+        <p>Subtotal: Rs. {done.subtotal}</p>
+        {done.deliveryFee > 0 && <p>Delivery fee: Rs. {done.deliveryFee}</p>}
+        {done.taxAmount > 0 && <p>Tax ({done.taxRate}%): Rs. {done.taxAmount}</p>}
+        <h3>Total: Rs. {done.total}</h3>
         <button onClick={() => nav(`/track/${done.reference}`)}>Track order</button>
       </div>
     );
@@ -90,10 +102,20 @@ export default function Checkout() {
             </div>
           );
         })}
-        <p>Subtotal: Rs. {subtotal}</p>
-        {fee > 0 && <p>Delivery fee: Rs. {fee}</p>}
-        <h3>Total: Rs. {subtotal + fee}</h3>
+        <div style={{ marginTop: 14, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+          <div className="row"><span>Subtotal</span><span>Rs. {subtotal}</span></div>
+          {fee > 0 && <div className="row"><span>Delivery fee</span><span>Rs. {fee}</span></div>}
+          <div className="row">
+            <span>Tax ({form.paymentMethod.toUpperCase()} — {taxRate}%)</span>
+            <span>Rs. {taxAmount}</span>
+          </div>
+          <div className="row" style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+            <h3 style={{ margin: 0 }}>Total</h3>
+            <h3 style={{ margin: 0, color: 'var(--terracotta)' }}>Rs. {grandTotal}</h3>
+          </div>
+        </div>
       </div>
+
       <form className="panel" onSubmit={submit}>
         <h2>Checkout</h2>
         <label>Name<input required value={form.name} onChange={set('name')} /></label>
@@ -105,9 +127,34 @@ export default function Checkout() {
           </select>
         </label>
         {form.orderType === 'delivery' && <label>Address<input required value={form.address} onChange={set('address')} /></label>}
+
+        <div style={{ marginBottom: 14 }}>
+          <label style={{ marginBottom: 6 }}>Payment Method</label>
+          <div className="option-grid">
+            <button
+              type="button"
+              className={form.paymentMethod === 'cash' ? 'option-pill on' : 'option-pill'}
+              onClick={() => setForm({ ...form, paymentMethod: 'cash' })}
+            >
+              <span>Pay by Cash</span>
+              <strong>{cashTax > 0 ? `${cashTax}% tax` : 'No tax'}</strong>
+            </button>
+            <button
+              type="button"
+              className={form.paymentMethod === 'card' ? 'option-pill on' : 'option-pill'}
+              onClick={() => setForm({ ...form, paymentMethod: 'card' })}
+            >
+              <span>Pay by Card</span>
+              <strong>{cardTax > 0 ? `${cardTax}% tax` : 'No tax'}</strong>
+            </button>
+          </div>
+        </div>
+
         <label>Notes<textarea value={form.notes} onChange={set('notes')} /></label>
         {error && <p className="error">{error}</p>}
-        <button disabled={busy}>{busy ? 'Placing...' : 'Place order'}</button>
+        <button disabled={busy} style={{ width: '100%' }}>
+          {busy ? 'Placing...' : `Place order — Rs. ${grandTotal}`}
+        </button>
       </form>
     </div>
   );
