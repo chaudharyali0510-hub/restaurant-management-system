@@ -22,12 +22,23 @@ router.get('/', async (req, res, next) => {
       filter = {};
     }
     if (req.query.category) filter.category = req.query.category;
-    res.json(
-      await MenuItem.find(filter)
-        .populate('category', 'name')
-        .populate('ingredients.ingredient', 'name unit')
-        .sort('name')
-    );
+    const docs = await MenuItem.find(filter)
+      .populate('category', 'name')
+      .populate('ingredients.ingredient', 'name unit quantity expiryDate')
+      .sort('name');
+    const now = new Date();
+    const withStock = docs.map((d) => {
+      const obj = d.toObject();
+      const missing = (obj.ingredients || []).some(
+        (r) =>
+          !r.ingredient ||
+          r.ingredient.quantity <= 0 ||
+          r.ingredient.quantity < r.quantity ||
+          (r.ingredient.expiryDate && new Date(r.ingredient.expiryDate) < now)
+      );
+      return { ...obj, inStock: !missing };
+    });
+    res.json(withStock);
   } catch (e) {
     next(e);
   }

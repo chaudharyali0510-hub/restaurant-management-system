@@ -348,6 +348,18 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   ok('website cash order includes 16% tax in total', r.status === 201 && r.body.taxRate === 16 && r.body.taxAmount === 288 && r.body.total === 2088);
   r = await call('POST', '/orders', { customer, orderType: 'pickup', paymentMethod: 'card', items: [{ menuItem: karahi._id, quantity: 1 }] }, custToken);
   ok('website card order includes 5% tax in total', r.status === 201 && r.body.taxRate === 5 && r.body.taxAmount === 90 && r.body.total === 1890);
+  // Out-of-stock / insufficient ingredient blocking + Inventory summary counts
+  const egg = (await call('POST', '/inventory', { name: 'Eggs', unit: 'pcs', quantity: 0, reorderThreshold: 10, storageLocation: 'Freezer' }, admin)).body;
+  await call('POST', '/inventory', { name: 'Old Pasta', unit: 'kg', quantity: 5, reorderThreshold: 2, storageLocation: 'Pantry', expiryDate: '2020-01-01' }, admin);
+  const eggDish = (await call('POST', '/menu', { name: 'Omelette', price: 300, category: burger.category._id, ingredients: [{ ingredient: egg._id, quantity: 2 }] }, admin)).body;
+  r = await call('GET', '/menu');
+  ok('public menu marks item with 0-stock ingredient as inStock=false', r.body.find((i) => i._id === eggDish._id).inStock === false);
+  r = await call('POST', '/orders', { customer, orderType: 'pickup', items: [{ menuItem: eggDish._id, quantity: 1 }] }, custToken);
+  ok('website order rejected when ingredient is out of stock (400)', r.status === 400);
+  r = await call('POST', '/orders/pos', { orderType: 'takeaway', items: [{ menuItem: eggDish._id, quantity: 1 }] }, posToken);
+  ok('POS order rejected when ingredient is out of stock (400)', r.status === 400);
+  r = await call('GET', '/inventory', null, admin);
+  ok('inventory summary counts outOfStock & expired items', r.body.summary.outOfStock >= 1 && r.body.summary.expired >= 1);
   console.log(`\nAll ${n} checks passed`);
   server.close();
   await mongoose.connection.dropDatabase();

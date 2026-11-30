@@ -87,16 +87,34 @@ router.get('/my', protect, async (req, res, next) => {
   }
 });
 
-// Validates item ids/quantities/availability, portion sizes & add-ons, and captures current prices.
+// Validates item ids/quantities/availability, ingredient stock, portion sizes & add-ons, and captures current prices.
 async function priceLines(items) {
   if (!Array.isArray(items) || items.length === 0 || items.length > 50) throw new HttpError(400, 'Order must contain items');
   const lines = [];
+  const requiredStock = new Map(); // ingredientId -> { doc, needed, dishName }
+  const now = new Date();
+
   for (const it of items) {
     const qty = Number(it.quantity);
     if (!Number.isInteger(qty) || qty < 1 || qty > 99) throw new HttpError(400, 'Invalid quantity');
-    const menu = await MenuItem.findById(it.menuItem).catch(() => null);
+    const menu = await MenuItem.findById(it.menuItem).populate('ingredients.ingredient').catch(() => null);
     if (!menu) throw new HttpError(400, 'A menu item no longer exists');
     if (!menu.isAvailable) throw new HttpError(400, `${menu.name} is currently unavailable`);
+
+    // Check ingredient stock availability before accepting the order
+    for (const reqIng of menu.ingredients || []) {
+      const doc = reqIng.ingredient;
+      if (!doc || doc.quantity <= 0) {
+        throw new HttpError(400, `${menu.name} is out of stock (${doc ? doc.name : 'ingredient'} unavailable)`);
+      }
+      if (doc.expiryDate && new Date(doc.expiryDate) < now) {
+        throw new HttpError(400, `${menu.name} is unavailable (${doc.name} is expired)`);
+      }
+      const id = String(doc._id);
+      const prev = requiredStock.get(id) || { doc, needed: 0, dishName: menu.name };
+      prev.needed += (reqIng.quantity || 0) * qty;
+      requiredStock.set(id, prev);
+    }
 
     let unitPrice = menu.price;
     let portion = undefined;
@@ -127,6 +145,13 @@ async function priceLines(items) {
       quantity: qty,
     });
   }
+
+  for (const { doc, needed, dishName } of requiredStock.values()) {
+    if (doc.quantity < needed) {
+      throw new HttpError(400, `${dishName} cannot be ordered — insufficient ${doc.name} in stock`);
+    }
+  }
+
   return lines;
 }
 

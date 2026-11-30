@@ -150,9 +150,13 @@ export default function Home() {
                     <div className="dish-foot">
                       <span className="price">{hasPortions ? `From Rs. ${minPrice}` : `Rs. ${i.price}`}</span>
                       {!isStaff && (
-                        <button className="add-btn" onClick={() => handleAdd(i)}>
-                          {token ? (isCustomizable(i) ? 'Customize' : '+ Add') : 'Sign in'}
-                        </button>
+                        i.inStock === false ? (
+                          <span className="inv-pill inv-out">Out of Stock</span>
+                        ) : (
+                          <button className="add-btn" onClick={() => handleAdd(i)}>
+                            {token ? (isCustomizable(i) ? 'Customize' : '+ Add') : 'Sign in'}
+                          </button>
+                        )
                       )}
                     </div>
                   </div>

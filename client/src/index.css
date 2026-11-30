@@ -1789,3 +1789,171 @@ button.gold:hover:not(:disabled) {
     grid-template-columns: 1fr;
   }
 }
+
+/* Inventory Management Overview Table & KPI Cards (Bazm palette) */
+.inv-kpi {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.inv-kpi-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 1rem;
+  color: var(--forest);
+}
+
+.inv-kpi-desc {
+  font-size: 0.82rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.kpi-gold .kpi-icon {
+  background: rgba(217, 155, 50, 0.2);
+  color: #9C6B14;
+}
+
+.kpi-gold::after {
+  background: var(--gold);
+}
+
+.inv-overview {
+  padding: 20px 22px;
+}
+
+.inv-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.inv-table th {
+  text-align: left;
+  padding: 12px 14px;
+  background: rgba(7, 91, 70, 0.06);
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid var(--border);
+}
+
+.inv-table th:first-child { border-radius: 10px 0 0 10px; }
+.inv-table th:last-child { border-radius: 0 10px 10px 0; }
+
+.inv-table td {
+  padding: 13px 14px;
+  border-bottom: 1px solid rgba(18, 62, 58, 0.08);
+  vertical-align: middle;
+}
+
+.inv-table tbody tr:hover {
+  background: rgba(255, 248, 237, 0.7);
+}
+
+.inv-thumb {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  display: block;
+}
+
+.inv-thumb-fallback {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: rgba(217, 155, 50, 0.18);
+  color: var(--forest);
+  font-size: 0.8rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(217, 155, 50, 0.4);
+}
+
+.inv-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.inv-good { background: rgba(7, 91, 70, 0.12); color: var(--emerald); }
+.inv-low { background: rgba(217, 155, 50, 0.22); color: #8A5D0B; }
+.inv-out { background: rgba(201, 111, 69, 0.18); color: #9C3E18; }
+.inv-expired { background: rgba(166, 58, 36, 0.16); color: #A63A24; }
+
+.inv-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+}
+
+.inv-icon-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.inv-icon-btn:hover:not(:disabled) {
+  background: var(--emerald);
+  color: #fff;
+  border-color: var(--emerald);
+}
+
+.inv-menu {
+  position: absolute;
+  right: 0;
+  top: 38px;
+  z-index: 30;
+  min-width: 160px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 6px;
+  box-shadow: 0 10px 26px rgba(18, 62, 58, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.inv-menu button {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: var(--forest);
+  padding: 8px 10px;
+  font-size: 0.85rem;
+  border-radius: 8px;
+}
+
+.inv-menu button:hover:not(:disabled) {
+  background: var(--cream);
+  color: var(--emerald);
+}
+
+.inv-menu .inv-menu-danger {
+  color: #A63A24;
+}
+
+.inv-menu .inv-menu-danger:hover:not(:disabled) {
+  background: rgba(201, 111, 69, 0.15);
+  color: #A63A24;
+}

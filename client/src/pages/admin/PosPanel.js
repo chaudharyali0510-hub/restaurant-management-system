@@ -151,11 +151,15 @@ export default function PosPanel() {
                   ? `From Rs. ${Math.min(...m.portions.map((p) => p.price))}`
                   : `Rs. ${m.price}`;
                 return (
-                  <button type="button" key={m._id} onClick={() => onMenuClick(m)}>
+                  <button type="button" key={m._id} disabled={m.inStock === false} onClick={() => onMenuClick(m)}>
                     <strong>{m.name}</strong>
                     <br />
                     <span style={{ fontSize: '0.88rem' }}>{priceText}</span>
-                    {hasPortions && <div style={{ fontSize: '0.75rem', opacity: 0.78 }}>{m.portions.length} sizes</div>}
+                    {m.inStock === false ? (
+                      <div style={{ fontSize: '0.75rem', color: 'var(--terracotta)', fontWeight: 700 }}>Out of stock</div>
+                    ) : hasPortions ? (
+                      <div style={{ fontSize: '0.75rem', opacity: 0.78 }}>{m.portions.length} sizes</div>
+                    ) : null}
                   </button>
                 );
               })}

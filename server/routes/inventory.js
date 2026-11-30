@@ -4,14 +4,31 @@ const { protect, authorize } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
 
 router.use(protect, authorize('manager'));
-const FIELDS = ['name', 'unit', 'quantity', 'reorderThreshold'];
-const pick = (b) => Object.fromEntries(FIELDS.filter((k) => b[k] !== undefined).map((k) => [k, b[k]]));
+const FIELDS = ['name', 'unit', 'quantity', 'reorderThreshold', 'image', 'storageLocation', 'expiryDate'];
+const pick = (b) => {
+  const out = {};
+  for (const k of FIELDS) {
+    if (b[k] !== undefined) out[k] = k === 'expiryDate' && !b[k] ? null : b[k];
+  }
+  return out;
+};
 
 router.get('/', async (req, res, next) => {
   try {
     const all = await Ingredient.find().sort('name');
     const low = all.filter((i) => i.lowStock);
-    res.json({ items: all, summary: { total: all.length, lowStock: low.length, lowStockNames: low.map((i) => i.name) } });
+    const out = all.filter((i) => i.outOfStock);
+    const exp = all.filter((i) => i.isExpired);
+    res.json({
+      items: all,
+      summary: {
+        total: all.length,
+        lowStock: low.length,
+        outOfStock: out.length,
+        expired: exp.length,
+        lowStockNames: low.map((i) => i.name),
+      },
+    });
   } catch (e) {
     next(e);
   }
@@ -62,4 +79,3 @@ router.delete('/:id', async (req, res, next) => {
 });
 
 module.exports = router;
-
