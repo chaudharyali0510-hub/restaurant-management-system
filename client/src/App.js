@@ -51,8 +51,8 @@ export default function App() {
 
   useEffect(() => {
     if (isStaffPage) { setIntroState('done'); return; }
-    const t1 = setTimeout(() => setIntroState('exit'), 950);
-    const t2 = setTimeout(() => setIntroState('done'), 1450);
+    const t1 = setTimeout(() => setIntroState('exit'), 900);
+    const t2 = setTimeout(() => setIntroState('done'), 1650);
     return () => { clearTimeout(t1); clearTimeout(t2); };
   }, [isStaffPage]);
 
@@ -77,12 +77,16 @@ export default function App() {
     <div className="app-shell">
       {introState !== 'done' && (
         <div className={introState === 'exit' ? 'bazm-intro exit' : 'bazm-intro'} aria-hidden="true">
-          <div className="bazm-intro-seal">
-            <span className="bazm-intro-en">BAZM</span>
-            <span className="bazm-intro-ur">بزم</span>
+          <div className="bazm-curtain bazm-curtain-top" />
+          <div className="bazm-curtain bazm-curtain-bottom" />
+          <div className="bazm-intro-center">
+            <div className="bazm-intro-seal">
+              <span className="bazm-intro-en">BAZM</span>
+              <span className="bazm-intro-ur">بزم</span>
+            </div>
+            <div className="bazm-intro-line" />
+            <p className="bazm-intro-tag">A gathering of heritage flavors</p>
           </div>
-          <div className="bazm-intro-line" />
-          <p className="bazm-intro-tag">A gathering of heritage flavors</p>
         </div>
       )}
       <header className="nav-wrap sg-header">
