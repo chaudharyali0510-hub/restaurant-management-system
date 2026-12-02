@@ -2354,3 +2354,46 @@ body {
   }
   .sg-cat-inner { justify-content: flex-start; padding: 8px 14px; }
 }
+
+/* Category Banner Image (Storefront & Menu Admin) */
+.cat-banner-wrap {
+  width: 100%;
+  margin-bottom: 18px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--gold-soft);
+  box-shadow: 0 4px 14px rgba(18, 62, 58, 0.08);
+  background: var(--surface);
+}
+
+.cat-banner-img {
+  width: 100%;
+  height: auto;
+  display: block;
+  object-fit: cover;
+}
+
+.cat-preview-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.cat-banner-preview {
+  max-width: 360px;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  border: 1px solid var(--gold-soft);
+}
+
+.cat-list-thumb {
+  width: 110px;
+  height: 30px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  display: block;
+}

@@ -1,9 +1,9 @@
 import { useEffect, useState, useCallback } from 'react';
-import { api } from '../../services/api';
+import { api, assetUrl } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 
 const empty = { name: '', description: '', price: '', image: '', category: '', portions: [], addons: [], ingredients: [] };
-const emptyCat = { name: '', description: '', sortOrder: 0 };
+const emptyCat = { name: '', description: '', image: '', sortOrder: 0 };
 
 export default function MenuPanel() {
   const { token } = useAuth();
@@ -14,6 +14,7 @@ export default function MenuPanel() {
   const [editing, setEditing] = useState(null);
   const [catForm, setCatForm] = useState(emptyCat);
   const [editingCat, setEditingCat] = useState(null);
+  const [uploadingCat, setUploadingCat] = useState(false);
   const [error, setError] = useState('');
 
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
@@ -173,12 +174,36 @@ export default function MenuPanel() {
 
   const unitFor = (id) => inventory.find((inv) => inv._id === id)?.unit || '—';
 
+  const handleCatFile = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError('');
+    setUploadingCat(true);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const res = await api('/categories/upload', { method: 'POST', token, body: { dataUrl: reader.result } });
+        setCatForm((f) => ({ ...f, image: res.url }));
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setUploadingCat(false);
+      }
+    };
+    reader.onerror = () => {
+      setError('Could not read selected file');
+      setUploadingCat(false);
+    };
+    reader.readAsDataURL(file);
+  };
+
   const saveCat = (e) => {
     e.preventDefault();
     run(async () => {
       const body = {
         name: catForm.name.trim(),
         description: catForm.description.trim(),
+        image: catForm.image || '',
         sortOrder: Number(catForm.sortOrder) || 0,
       };
       await api(editingCat ? `/categories/${editingCat}` : '/categories', {
@@ -193,7 +218,7 @@ export default function MenuPanel() {
 
   const editCat = (c) => {
     setEditingCat(c._id);
-    setCatForm({ name: c.name, description: c.description || '', sortOrder: c.sortOrder || 0 });
+    setCatForm({ name: c.name, description: c.description || '', image: c.image || '', sortOrder: c.sortOrder || 0 });
   };
 
   const itemCountForCat = (catId) => items.filter((i) => (i.category?._id || i.category) === catId).length;
@@ -204,15 +229,33 @@ export default function MenuPanel() {
 
       <div className="panel">
         <h3>Categories ({cats.length})</h3>
-        <form className="row" style={{ marginBottom: 14 }} onSubmit={saveCat}>
-          <input placeholder="Category name" required value={catForm.name} onChange={setC('name')} style={{ flex: '1 1 180px' }} />
-          <input placeholder="Description (optional)" value={catForm.description} onChange={setC('description')} style={{ flex: '1 1 200px' }} />
-          <input type="number" placeholder="Order" title="Sort order" value={catForm.sortOrder} onChange={setC('sortOrder')} style={{ width: 85 }} />
-          <button>{editingCat ? 'Update category' : 'Add category'}</button>
-          {editingCat && (
-            <button type="button" onClick={() => { setEditingCat(null); setCatForm(emptyCat); }}>
-              Cancel
-            </button>
+        <form style={{ marginBottom: 16 }} onSubmit={saveCat}>
+          <div className="row" style={{ marginBottom: 10 }}>
+            <input placeholder="Category name" required value={catForm.name} onChange={setC('name')} style={{ flex: '1 1 180px' }} />
+            <input placeholder="Description (optional)" value={catForm.description} onChange={setC('description')} style={{ flex: '1 1 200px' }} />
+            <input type="number" placeholder="Order" title="Sort order" value={catForm.sortOrder} onChange={setC('sortOrder')} style={{ width: 85 }} />
+          </div>
+          <div className="row" style={{ marginBottom: 10 }}>
+            <label style={{ margin: 0, flex: '1 1 260px' }}>
+              Category Banner Image {uploadingCat && <span className="muted">(uploading...)</span>}
+              <input type="file" accept="image/*" onChange={handleCatFile} disabled={uploadingCat} />
+            </label>
+            <div className="row" style={{ gap: 8 }}>
+              <button disabled={uploadingCat}>{editingCat ? 'Update category' : 'Add category'}</button>
+              {editingCat && (
+                <button type="button" onClick={() => { setEditingCat(null); setCatForm(emptyCat); }}>
+                  Cancel
+                </button>
+              )}
+            </div>
+          </div>
+          {catForm.image && (
+            <div className="cat-preview-wrap">
+              <img src={assetUrl(catForm.image)} alt="Category preview" className="cat-banner-preview" />
+              <button type="button" className="sm danger" onClick={() => setCatForm((f) => ({ ...f, image: '' }))}>
+                Remove image
+              </button>
+            </div>
           )}
         </form>
 
@@ -223,11 +266,14 @@ export default function MenuPanel() {
             const count = itemCountForCat(c._id);
             return (
               <div className="row line" key={c._id}>
-                <span>
-                  <strong>{c.name}</strong>
-                  {c.description && <span className="muted"> · {c.description}</span>}{' '}
-                  <span className="badge">{count} item{count === 1 ? '' : 's'}</span>
-                </span>
+                <div className="row" style={{ gap: 12 }}>
+                  {c.image && <img src={assetUrl(c.image)} alt={c.name} className="cat-list-thumb" />}
+                  <span>
+                    <strong>{c.name}</strong>
+                    {c.description && <span className="muted"> · {c.description}</span>}{' '}
+                    <span className="badge">{count} item{count === 1 ? '' : 's'}</span>
+                  </span>
+                </div>
                 <span className="row">
                   <button type="button" className="sm" onClick={() => editCat(c)}>Edit</button>
                   <button

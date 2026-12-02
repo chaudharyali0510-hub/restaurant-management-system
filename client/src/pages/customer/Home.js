@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api } from '../../services/api';
+import { api, assetUrl } from '../../services/api';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 import { SearchIcon } from '../../components/Icons';
@@ -50,9 +50,12 @@ export default function Home() {
   const sections =
     active === 'all'
       ? categories
-          .map((c) => ({ id: c._id, name: c.name, items: filtered.filter((i) => i.category?._id === c._id) }))
+          .map((c) => ({ id: c._id, name: c.name, image: c.image, items: filtered.filter((i) => i.category?._id === c._id) }))
           .filter((s) => s.items.length > 0)
-      : [{ id: active, name: categories.find((c) => c._id === active)?.name || 'Menu', items: filtered }];
+      : (() => {
+          const c = categories.find((x) => x._id === active);
+          return [{ id: active, name: c?.name || 'Menu', image: c?.image, items: filtered }];
+        })();
 
   const qtyInCart = (id) => cartItems.filter((i) => i._id === id).reduce((s, i) => s + i.quantity, 0);
   const isCustomizable = (item) => (item.portions && item.portions.length > 0) || (item.addons && item.addons.length > 0);
@@ -155,10 +158,16 @@ export default function Home() {
 
       {sections.map((sec) => (
         <section className="menu-section" key={sec.id}>
-          <div className="section-head">
-            <h2>{sec.name}</h2>
-            <span className="muted">{sec.items.length} item{sec.items.length !== 1 ? 's' : ''}</span>
-          </div>
+          {sec.image ? (
+            <div className="cat-banner-wrap">
+              <img src={assetUrl(sec.image)} alt={sec.name} className="cat-banner-img" loading="lazy" />
+            </div>
+          ) : (
+            <div className="section-head">
+              <h2>{sec.name}</h2>
+              <span className="muted">{sec.items.length} item{sec.items.length !== 1 ? 's' : ''}</span>
+            </div>
+          )}
           <div className="menu-grid">
             {sec.items.map((i) => {
               const inCart = qtyInCart(i._id);
