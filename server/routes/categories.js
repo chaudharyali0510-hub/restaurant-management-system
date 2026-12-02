@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const sharp = require('sharp');
-const rateLimit = require('express-rate-limit');
+const { publicReadLimiter } = require('../middleware/rateLimiters');
 const router = require('express').Router();
 const Category = require('../models/Category');
 const MenuItem = require('../models/MenuItem');
@@ -18,13 +18,8 @@ const pick = (b) => ({
 const staff = [protect, authorize('manager')];
 const UPLOAD_DIR = path.join(__dirname, '..', 'uploads', 'categories');
 
-const uploadLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { message: 'Too many image uploads, try again later' },
-});
+// NOTE: the upload rate limiter (uploadLimiter) is mounted in app.js BEFORE the 10mb body parser so oversized
+// anonymous requests are throttled before they are buffered.
 
 // Verify real file magic bytes (PNG, JPEG, WebP, GIF) before decoding.
 function hasValidImageMagicBytes(buf) {
@@ -49,7 +44,7 @@ function cleanupUpload(urlPath) {
   fs.promises.unlink(full).catch(() => {});
 }
 
-router.get('/', async (req, res, next) => {
+router.get('/', publicReadLimiter, async (req, res, next) => {
   try {
     res.json(await Category.find().sort('sortOrder name'));
   } catch (e) {
@@ -58,7 +53,7 @@ router.get('/', async (req, res, next) => {
 });
 
 // Upload a category banner image: validates magic bytes, re-encodes via Sharp (strips EXIF/metadata), saves as WebP.
-router.post('/upload', staff, uploadLimiter, async (req, res, next) => {
+router.post('/upload', staff, async (req, res, next) => {
   try {
     const { dataUrl } = req.body;
     if (typeof dataUrl !== 'string') throw new HttpError(400, 'Image dataUrl is required');

@@ -3,6 +3,7 @@ const User = require('../models/User');
 const StaffRequest = require('../models/StaffRequest');
 const { protect, authorize } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
+const { audit } = require('../utils/audit');
 
 const PROFILE = ['name', 'phone', 'role', 'isActive', 'position', 'hireDate', 'notes'];
 const STAFF_ROLES = ['admin', 'manager', 'cashier', 'waiter', 'kitchen', 'rider'];
@@ -99,6 +100,7 @@ router.patch('/requests/:id', protect, authorize(), async (req, res, next) => {
     sr.reviewedBy = req.user._id;
     sr.reviewNote = reviewNote;
     await sr.save();
+    audit('admin.staff_request.reviewed', req, { requestId: String(sr._id), action: sr.action, decision });
     res.json(sr);
   } catch (e) {
     next(e);
@@ -132,7 +134,9 @@ router.post('/', protect, authorize(), async (req, res, next) => {
   try {
     const { email, password } = req.body;
     const data = Object.fromEntries(PROFILE.filter((k) => req.body[k] !== undefined).map((k) => [k, req.body[k]]));
-    res.status(201).json(await User.create({ ...data, email, password }));
+    const created = await User.create({ ...data, email, password });
+    audit('admin.staff.created', req, { targetId: String(created._id), role: created.role });
+    res.status(201).json(created);
   } catch (e) {
     next(e);
   }
@@ -144,8 +148,12 @@ router.put('/:id', protect, authorize(), async (req, res, next) => {
     if (!u) throw new HttpError(404, 'Employee not found');
     if (u.id === req.user.id && (req.body.isActive === false || (req.body.role && req.body.role !== 'admin')))
       throw new HttpError(400, 'You cannot deactivate or demote yourself');
+    const before = { role: u.role, isActive: u.isActive };
     PROFILE.forEach((k) => { if (req.body[k] !== undefined) u[k] = req.body[k]; });
     await u.save();
+    if (u.role !== before.role) audit('admin.user.role_changed', req, { targetId: String(u._id), from: before.role, to: u.role });
+    if (before.isActive && !u.isActive) audit('admin.user.deactivated', req, { targetId: String(u._id) });
+    if (!before.isActive && u.isActive) audit('admin.user.reactivated', req, { targetId: String(u._id) });
     res.json(u);
   } catch (e) {
     next(e);
@@ -157,6 +165,7 @@ router.delete('/:id', protect, authorize(), async (req, res, next) => {
     if (req.params.id === req.user.id) throw new HttpError(400, 'You cannot delete yourself');
     const u = await User.findByIdAndDelete(req.params.id);
     if (!u) throw new HttpError(404, 'Employee not found');
+    audit('admin.user.deleted', req, { targetId: String(u._id), role: u.role });
     res.json({ message: 'Deleted' });
   } catch (e) {
     next(e);

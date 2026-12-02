@@ -57,11 +57,16 @@ router.post('/:id/adjust', async (req, res, next) => {
   try {
     const delta = Number(req.body.delta);
     if (!Number.isFinite(delta) || delta === 0) throw new HttpError(400, 'delta must be a non-zero number');
-    const i = await Ingredient.findById(req.params.id);
-    if (!i) throw new HttpError(404, 'Ingredient not found');
-    if (i.quantity + delta < 0) throw new HttpError(400, 'Stock cannot go below zero');
-    i.quantity += delta;
-    await i.save();
+    // Atomic: the guard and the $inc happen in one operation, so concurrent adjustments cannot drive stock negative.
+    const i = await Ingredient.findOneAndUpdate(
+      { _id: req.params.id, quantity: { $gte: delta < 0 ? -delta : 0 } },
+      { $inc: { quantity: delta } },
+      { returnDocument: 'after' }
+    );
+    if (!i) {
+      if (!(await Ingredient.exists({ _id: req.params.id }))) throw new HttpError(404, 'Ingredient not found');
+      throw new HttpError(400, 'Stock cannot go below zero');
+    }
     res.json(i);
   } catch (e) {
     next(e);

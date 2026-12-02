@@ -1,10 +1,10 @@
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import { toCsv } from '../../utils/csv';
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const daysAgoStr = (d) => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10);
-const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 
 export default function ReportsPanel() {
   const { token } = useAuth();
@@ -66,7 +66,7 @@ export default function ReportsPanel() {
       ['Date', 'Orders', 'Revenue (Rs.)'],
       ...sales.byDay.map((d) => [d.date, d.orders, d.revenue]),
     ];
-    const csv = rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
+    const csv = toCsv(rows); // formula-injection safe (see utils/csv.js)
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

@@ -251,10 +251,12 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   });
   await new Promise((res) => hookSrv.listen(0, res));
   process.env.N8N_WEBHOOK_URL = `http://127.0.0.1:${hookSrv.address().port}/hook`;
+  process.env.N8N_WEBHOOK_SECRET = 'smoke-test-n8n-secret-0123456789abcdef'; // webhook now requires a signing secret (F-10)
   await call('POST', '/orders/pos', { orderType: 'takeaway', items: [{ menuItem: karahi._id, quantity: 1 }] }, posToken);
   await new Promise((res) => setTimeout(res, 150));
   ok('n8n webhook receives new order payload', webhookHit && webhookHit.event === 'order.created' && webhookHit.source === 'pos');
   delete process.env.N8N_WEBHOOK_URL;
+  delete process.env.N8N_WEBHOOK_SECRET;
   hookSrv.close();
   // ---- Delivery Riders module ----
   const r1 = (await call('POST', '/employees', { name: 'Rider One', email: 'r1@x.com', password: 'password123', role: 'rider', phone: '+923001111111' }, admin)).body;

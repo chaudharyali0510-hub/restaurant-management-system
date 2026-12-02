@@ -13,7 +13,7 @@ const HERO_SLIDES = [
   'Gemini_Generated_Image_xxmvahxxmvahxxmv (3).png',
   'Gemini_Generated_Image_xxmvahxxmvahxxmv (4).png',
   'Gemini_Generated_Image_xxmvahxxmvahxxmv (5).png',
-].map((name) => `${process.env.PUBLIC_URL}/${encodeURIComponent(name)}`);
+].map((name) => `${import.meta.env.BASE_URL.replace(/\/$/, '')}/${encodeURIComponent(name)}`);
 
 export default function Home() {
   const [categories, setCategories] = useState([]);
@@ -231,7 +231,7 @@ export default function Home() {
 
                   <div className="sg-dish-media">
                     {i.image ? (
-                      <img src={i.image} alt={i.name} loading="lazy" />
+                      <img src={assetUrl(i.image)} alt={i.name} loading="lazy" />
                     ) : (
                       <div className="dish-placeholder">
                         <span>بزم</span>

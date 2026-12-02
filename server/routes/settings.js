@@ -1,8 +1,10 @@
 const router = require('express').Router();
 const Settings = require('../models/Settings');
 const { protect, authorize } = require('../middleware/auth');
+const { publicReadLimiter } = require('../middleware/rateLimiters');
+const { audit } = require('../utils/audit');
 
-router.get('/', async (req, res, next) => {
+router.get('/', publicReadLimiter, async (req, res, next) => {
   try {
     res.json(await Settings.get());
   } catch (e) {
@@ -21,6 +23,7 @@ router.put('/', protect, authorize(), async (req, res, next) => {
       if (req.body.tax.card !== undefined) s.tax.card = Number(req.body.tax.card);
     }
     await s.save();
+    audit('admin.settings.updated', req, {});
     res.json(s);
   } catch (e) {
     next(e);

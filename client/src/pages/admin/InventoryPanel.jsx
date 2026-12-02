@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
-import { api } from '../../services/api';
+import { api, assetUrl } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { SearchIcon, InventoryIcon, XCircleIcon } from '../../components/Icons';
 
@@ -254,7 +254,7 @@ export default function InventoryPanel({ onChange }) {
                       </td>
                       <td>
                         {item.image ? (
-                          <img src={item.image} alt={item.name} className="inv-thumb" />
+                          <img src={assetUrl(item.image)} alt={item.name} className="inv-thumb" />
                         ) : (
                           <span className="inv-thumb-fallback">{item.name.slice(0, 2).toUpperCase()}</span>
                         )}

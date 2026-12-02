@@ -1,6 +1,6 @@
 const router = require('express').Router();
 const crypto = require('crypto');
-const rateLimit = require('express-rate-limit');
+const { make: makeLimiter, trackLimiter } = require('../middleware/rateLimiters');
 const Order = require('../models/Order');
 const MenuItem = require('../models/MenuItem');
 const Settings = require('../models/Settings');
@@ -11,7 +11,7 @@ const { notifyOrder } = require('../integrations/n8n/notify');
 const { protect, authorize } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
 
-const placeLimiter = rateLimit({ windowMs: 60 * 1000, limit: 20, message: { message: 'Too many orders, slow down' } });
+const placeLimiter = makeLimiter({ windowMs: 60 * 1000, limit: 20, message: 'Too many orders, slow down' });
 const staff = [protect, authorize('manager', 'cashier', 'waiter')];
 
 const makeReference = () => {
@@ -253,7 +253,7 @@ router.get('/:id/bill', staff, async (req, res, next) => {
 });
 
 // Public: status lookup by reference (limited fields only).
-router.get('/track/:reference', async (req, res, next) => {
+router.get('/track/:reference', trackLimiter, async (req, res, next) => {
   try {
     const o = await Order.findOne({ reference: req.params.reference });
     if (!o) throw new HttpError(404, 'Order not found');

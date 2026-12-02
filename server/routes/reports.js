@@ -1,8 +1,9 @@
 const router = require('express').Router();
 const { protect, authorize } = require('../middleware/auth');
 const r = require('../services/reports');
+const { reportLimiter } = require('../middleware/rateLimiters');
 
-router.use(protect, authorize('manager'));
+router.use(protect, authorize('manager'), reportLimiter);
 const wrap = (fn) => async (req, res, next) => {
   try {
     res.json(await fn(r.resolveRange(req.query.from, req.query.to)));

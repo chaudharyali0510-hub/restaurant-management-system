@@ -4,19 +4,48 @@ const cors = require('cors');
 const helmet = require('helmet');
 const { sanitizeInput } = require('./middleware/sanitize');
 const { notFound, errorHandler } = require('./middleware/error');
+const { globalLimiter, uploadLimiter } = require('./middleware/rateLimiters');
+const { parseOrigins, corsOptions, enforceHttps } = require('./middleware/security');
 
 const app = express();
+const isProd = process.env.NODE_ENV === 'production';
 
-// Trust reverse proxy headers when deployed behind Nginx / Cloudflare / PaaS
+// Trust reverse proxy headers when deployed behind Nginx / Cloudflare / PaaS.
+// TRUST_PROXY = number of proxy hops in front of the app (1 for Render/Railway/Heroku/Fly/Nginx; 2 for Cloudflare + Nginx).
+// It is REQUIRED in production (see server.js) so req.ip, req.secure and rate limits reflect the real client.
 if (process.env.TRUST_PROXY) {
   app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : Number(process.env.TRUST_PROXY) || 1);
 }
+app.disable('x-powered-by');
 
-app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-app.use(cors({ origin: process.env.CLIENT_URL || 'http://localhost:3000', credentials: true }));
+// HTTPS: in production, plain-HTTP requests are redirected/rejected (TLS is terminated by the reverse proxy).
+// HSTS is only sent when HTTPS is guaranteed (production, or ENFORCE_HTTPS=true).
+const httpsGuaranteed = isProd ? process.env.ENFORCE_HTTPS !== 'false' : process.env.ENFORCE_HTTPS === 'true';
+if (httpsGuaranteed) app.use(enforceHttps);
 
-// Route-specific 10mb body parser ONLY for category image uploads; 100kb global limit everywhere else.
-app.use('/api/categories/upload', express.json({ limit: '10mb' }));
+app.use(
+  helmet({
+    // This process serves JSON and static images only; deny everything else and forbid framing.
+    contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"], baseUri: ["'none'"], formAction: ["'none'"] } },
+    // Uploaded images are embedded by the separately hosted frontend.
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    referrerPolicy: { policy: 'no-referrer' },
+    hsts: httpsGuaranteed ? { maxAge: 31536000, includeSubDomains: true, preload: false } : false,
+  })
+);
+app.use(cors(corsOptions(parseOrigins(process.env.CLIENT_URL || 'http://localhost:3000'))));
+
+// API responses can contain personal data: never cache them in shared caches / browser history.
+app.use('/api', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
+// Baseline limiter first, so abusive clients are throttled before any body is parsed.
+app.use('/api', globalLimiter);
+
+// Route-specific 10mb body parser ONLY for category image uploads (rate-limited first); 100kb everywhere else.
+app.use('/api/categories/upload', uploadLimiter, express.json({ limit: '10mb' }));
 app.use(express.json({ limit: '100kb' }));
 app.use(sanitizeInput);
 

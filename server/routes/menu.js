@@ -3,6 +3,7 @@ const router = require('express').Router();
 const MenuItem = require('../models/MenuItem');
 const { protect, authorize } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
+const { publicReadLimiter } = require('../middleware/rateLimiters');
 
 const FIELDS = ['name', 'description', 'price', 'image', 'category', 'isAvailable', 'ingredients', 'portions', 'addons'];
 const pick = (b) => {
@@ -17,7 +18,7 @@ const runMiddleware = (fn, req, res) => new Promise((resolve, reject) => fn(req,
 
 // Public menu: same data the POS uses.
 // ?all=true requires manager/admin authorization and includes unavailable items & internal recipe ingredients.
-router.get('/', async (req, res, next) => {
+router.get('/', publicReadLimiter, async (req, res, next) => {
   try {
     let filter = { isAvailable: true };
     let includeInternal = false;

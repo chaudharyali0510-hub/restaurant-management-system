@@ -1,6 +1,13 @@
-const BASE = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
+import { safeUrl } from '../utils/safeUrl';
+
+// VITE_API_URL is the Vite name; REACT_APP_API_URL is still honoured so existing .env files keep working.
+const BASE = import.meta.env.VITE_API_URL || import.meta.env.REACT_APP_API_URL || 'http://localhost:5000/api';
 export const ASSET_ORIGIN = BASE.replace(/\/api\/?$/, '');
-export const assetUrl = (url) => (!url ? '' : url.startsWith('/uploads/') ? `${ASSET_ORIGIN}${url}` : url);
+// Untrusted image URLs are scheme-checked before they reach an <img src>.
+export const assetUrl = (raw) => {
+  const url = safeUrl(raw);
+  return url.startsWith('/uploads/') ? `${ASSET_ORIGIN}${url}` : url;
+};
 
 export async function api(path, { method = 'GET', body, token } = {}) {
   const headers = {

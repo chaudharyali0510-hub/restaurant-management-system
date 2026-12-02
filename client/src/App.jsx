@@ -3,6 +3,7 @@ import { Routes, Route, Link, Navigate, useNavigate, useLocation } from 'react-r
 import { useAuth } from './context/AuthContext';
 import { useCart } from './context/CartContext';
 import { api } from './services/api';
+import { safeTel } from './utils/safeUrl';
 import { TrackIcon, CartIcon, LoginIcon, LogoutIcon, StaffIcon } from './components/Icons';
 import Home from './pages/customer/Home';
 import Checkout from './pages/customer/Checkout';
@@ -100,7 +101,7 @@ export default function App() {
               </div>
             </div>
             {settings?.phone && (
-              <a href={`tel:${settings.phone}`} className="sg-info-pill sg-phone-pill">
+              <a href={safeTel(settings.phone)} className="sg-info-pill sg-phone-pill">
                 <span className="sg-pill-ico"><PhoneIcon /></span>
                 <span className="sg-pill-val">{settings.phone}</span>
               </a>

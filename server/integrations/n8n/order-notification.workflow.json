@@ -2,12 +2,21 @@
   "name": "RMS - New order notification",
   "nodes": [
     {
-      "parameters": { "httpMethod": "POST", "path": "rms-order", "options": {} },
+      "parameters": { "httpMethod": "POST", "path": "rms-order", "options": { "rawBody": true } },
       "name": "RMS Order Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "position": [0, 0],
       "webhookId": "rms-order"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Authenticates the caller: HMAC-SHA256(secret, `${timestamp}.${rawBody}`) must match X-Bazm-Signature.\n// Requires on the n8n host: NODE_FUNCTION_ALLOW_BUILTIN=crypto, N8N_BLOCK_ENV_ACCESS_IN_NODE=false and N8N_WEBHOOK_SECRET\n// set to the same value as the BAZM server's N8N_WEBHOOK_SECRET.\nconst crypto = require('crypto');\nconst secret = $env.N8N_WEBHOOK_SECRET;\nif (!secret) throw new Error('N8N_WEBHOOK_SECRET not configured on n8n');\nconst h = $input.first().json.headers || {};\nconst ts = String(h['x-bazm-timestamp'] || '');\nconst sig = String(h['x-bazm-signature'] || '');\nif (!/^\\d{10}$/.test(ts) || Math.abs(Date.now() / 1000 - Number(ts)) > 300) throw new Error('Rejected: missing or stale timestamp');\nconst raw = (await this.helpers.getBinaryDataBuffer(0, 'data')).toString('utf8');\nconst expected = 'sha256=' + crypto.createHmac('sha256', secret).update(ts + '.' + raw).digest('hex');\nconst a = Buffer.from(sig);\nconst b = Buffer.from(expected);\nif (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new Error('Rejected: invalid signature');\nreturn [{ json: { body: JSON.parse(raw) } }];"
+      },
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [200, 0]
     },
     {
       "parameters": {
@@ -26,18 +35,19 @@
       "name": "Format message",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [240, 0]
+      "position": [440, 0]
     },
     {
       "parameters": {},
       "name": "Replace with Email / Slack / Telegram node",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
-      "position": [480, 0]
+      "position": [680, 0]
     }
   ],
   "connections": {
-    "RMS Order Webhook": { "main": [[{ "node": "Format message", "type": "main", "index": 0 }]] },
+    "RMS Order Webhook": { "main": [[{ "node": "Verify signature", "type": "main", "index": 0 }]] },
+    "Verify signature": { "main": [[{ "node": "Format message", "type": "main", "index": 0 }]] },
     "Format message": { "main": [[{ "node": "Replace with Email / Slack / Telegram node", "type": "main", "index": 0 }]] }
   },
   "active": false,

@@ -1,26 +1,23 @@
 const router = require('express').Router();
 const jwt = require('jsonwebtoken');
-const rateLimit = require('express-rate-limit');
+const { make: makeLimiter } = require('../middleware/rateLimiters');
+const { audit, hashId } = require('../utils/audit');
 const User = require('../models/User');
 const { upsertCustomer } = require('../utils/services');
 const { protect, authorize, COOKIE_NAME } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
 
-const loginLimiter = rateLimit({
+const loginLimiter = makeLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 15,
   skipSuccessfulRequests: true,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { message: 'Too many failed attempts from this IP, try again later' },
+  message: 'Too many failed attempts from this IP, try again later',
 });
 
-const signupLimiter = rateLimit({
+const signupLimiter = makeLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { message: 'Too many signup attempts, try again later' },
+  message: 'Too many signup attempts, try again later',
 });
 
 // Progressive per-account cooldown (stops online guessing without permanent lockout DoS).
@@ -81,16 +78,23 @@ router.post('/login', loginLimiter, async (req, res, next) => {
     if (typeof email !== 'string' || typeof password !== 'string') throw new HttpError(400, 'Email and password required');
     if (password.length > 72) throw new HttpError(400, 'Invalid credentials');
     const normalized = email.trim().toLowerCase();
-    checkAccountCooldown(normalized);
+    try {
+      checkAccountCooldown(normalized);
+    } catch (e) {
+      audit('auth.login.blocked_cooldown', req, { account: hashId(normalized) });
+      throw e;
+    }
 
     const user = await User.findOne({ email: normalized }).select('+password');
     if (!user || !user.isActive || !(await user.matches(password))) {
       recordFailedLogin(normalized);
+      audit('auth.login.failed', req, { account: hashId(normalized) });
       throw new HttpError(401, 'Invalid credentials');
     }
     clearFailedLogin(normalized);
     const token = sign(user);
     setAuthCookie(res, token);
+    audit('auth.login.success', req, { userId: String(user._id), role: user.role });
     res.json({ token, user });
   } catch (e) {
     next(e);
@@ -111,6 +115,7 @@ router.post('/signup', signupLimiter, async (req, res, next) => {
     await upsertCustomer({ name: user.name, phone: user.phone });
     const token = sign(user);
     setAuthCookie(res, token);
+    audit('auth.signup', req, { userId: String(user._id), role: 'customer' });
     res.status(201).json({ token, user });
   } catch (e) {
     next(e);
@@ -125,6 +130,7 @@ router.post('/register', protect, authorize(), async (req, res, next) => {
       throw new HttpError(400, 'Password must be between 8 and 72 characters');
     }
     const user = await User.create({ name, email, password, role, phone });
+    audit('admin.staff.created', req, { targetId: String(user._id), role: user.role });
     res.status(201).json(user);
   } catch (e) {
     next(e);
@@ -136,6 +142,7 @@ router.post('/logout', protect, async (req, res, next) => {
   try {
     req.user.tokenVersion = (req.user.tokenVersion || 0) + 1;
     await req.user.save();
+    audit('auth.logout', req, {});
     res.clearCookie(COOKIE_NAME, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
