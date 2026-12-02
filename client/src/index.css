@@ -2213,10 +2213,10 @@ body {
 .sg-banner {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 6.2;
-  min-height: 240px;
+  aspect-ratio: 2.85 / 1;
+  min-height: 180px;
   max-height: 520px;
-  border-radius: 22px;
+  border-radius: 20px;
   overflow: hidden;
   background: var(--forest);
   box-shadow: 0 10px 28px rgba(18, 62, 58, 0.14);

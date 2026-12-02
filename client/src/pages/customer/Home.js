@@ -7,12 +7,12 @@ import { SearchIcon } from '../../components/Icons';
 import CustomizeModal from '../../components/CustomizeModal';
 
 const HERO_SLIDES = [
-  'Gemini_Generated_Image_olzgwholzgwholzg.png',
-  'Gemini_Generated_Image_olzgwholzgwholzg (1).png',
-  'Gemini_Generated_Image_olzgwholzgwholzg (2).png',
-  'Gemini_Generated_Image_olzgwholzgwholzg (3).png',
-  'Gemini_Generated_Image_olzgwholzgwholzg (4).png',
-  'Gemini_Generated_Image_olzgwholzgwholzg (5).png',
+  'Gemini_Generated_Image_xxmvahxxmvahxxmv.png',
+  'Gemini_Generated_Image_xxmvahxxmvahxxmv (1).png',
+  'Gemini_Generated_Image_xxmvahxxmvahxxmv (2).png',
+  'Gemini_Generated_Image_xxmvahxxmvahxxmv (3).png',
+  'Gemini_Generated_Image_xxmvahxxmvahxxmv (4).png',
+  'Gemini_Generated_Image_xxmvahxxmvahxxmv (5).png',
 ].map((name) => `${process.env.PUBLIC_URL}/${encodeURIComponent(name)}`);
 
 export default function Home() {
