@@ -1,12 +1,27 @@
+import { useEffect, useState } from 'react';
 import { Routes, Route, Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { useCart } from './context/CartContext';
+import { api } from './services/api';
 import { TrackIcon, CartIcon, LoginIcon, LogoutIcon, StaffIcon } from './components/Icons';
 import Home from './pages/customer/Home';
 import Checkout from './pages/customer/Checkout';
 import Track from './pages/customer/Track';
 import Login from './pages/Login';
 import Dashboard from './pages/admin/Dashboard';
+
+const PinIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+    <circle cx="12" cy="10" r="3" />
+  </svg>
+);
+
+const PhoneIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
+  </svg>
+);
 
 function StaffProtected({ children }) {
   const { token, user } = useAuth();
@@ -27,10 +42,15 @@ function CustomerProtected({ children }) {
 export default function App() {
   const { user, logout } = useAuth();
   const { count } = useCart();
+  const [settings, setSettings] = useState(null);
   const nav = useNavigate();
   const location = useLocation();
   const isStaff = Boolean(user && user.role !== 'customer');
   const isStaffPage = location.pathname.startsWith('/staff');
+
+  useEffect(() => {
+    if (!isStaffPage) api('/settings').then(setSettings).catch(() => {});
+  }, [isStaffPage]);
 
   const handleLogout = () => {
     logout();
@@ -47,17 +67,35 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <header className="nav-wrap">
-        <nav className="nav">
-          <Link to="/" className="brand">
-            Bazm <span className="urdu">بزم</span>
+      <header className="nav-wrap sg-header">
+        <nav className="nav sg-nav">
+          <div className="sg-pills">
+            <div className="sg-info-pill">
+              <span className="sg-pill-ico"><PinIcon /></span>
+              <div>
+                <div className="sg-pill-top">DELIVERY &amp; PICKUP</div>
+                <div className="sg-pill-val">{settings?.address || settings?.openingHours || 'Open Daily'}</div>
+              </div>
+            </div>
+            {settings?.phone && (
+              <a href={`tel:${settings.phone}`} className="sg-info-pill sg-phone-pill">
+                <span className="sg-pill-ico"><PhoneIcon /></span>
+                <span className="sg-pill-val">{settings.phone}</span>
+              </a>
+            )}
+          </div>
+
+          <Link to="/" className="sg-center-logo" title="Bazm بزم">
+            <span className="sg-logo-en">BAZM</span>
+            <span className="sg-logo-ur">بزم</span>
           </Link>
+
           <div className="nav-actions">
-            <Link to="/track" className="icon-btn" title="Track order" aria-label="Track order">
+            <Link to="/track" className="icon-btn sg-white-btn" title="Track order" aria-label="Track order">
               <TrackIcon />
             </Link>
             {!isStaff && (
-              <Link to="/checkout" className="icon-btn" title="Cart" aria-label="Cart">
+              <Link to="/checkout" className="icon-btn sg-white-btn" title="Cart" aria-label="Cart">
                 <CartIcon />
                 {user && count > 0 && <span className="cart-dot">{count}</span>}
               </Link>
@@ -65,17 +103,16 @@ export default function App() {
             {user ? (
               <>
                 {isStaff && (
-                  <Link to="/staff" className="icon-btn" title="Staff dashboard" aria-label="Staff dashboard">
+                  <Link to="/staff" className="icon-btn sg-white-btn" title="Staff dashboard" aria-label="Staff dashboard">
                     <StaffIcon />
                   </Link>
                 )}
-                <span className="nav-user" title={user.name}>{user.name}</span>
-                <button className="icon-btn nav-logout" onClick={handleLogout} title="Log out" aria-label="Log out">
+                <button className="icon-btn nav-logout" onClick={handleLogout} title={`Log out (${user.name})`} aria-label="Log out">
                   <LogoutIcon />
                 </button>
               </>
             ) : (
-              <Link to="/login" className="icon-btn" title="Login / Sign up" aria-label="Login / Sign up">
+              <Link to="/login" className="icon-btn sg-white-btn" title="Login / Sign up" aria-label="Login / Sign up">
                 <LoginIcon />
               </Link>
             )}

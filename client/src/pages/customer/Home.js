@@ -16,7 +16,6 @@ const HERO_SLIDES = [
 ].map((name) => `${process.env.PUBLIC_URL}/${encodeURIComponent(name)}`);
 
 export default function Home() {
-  const [settings, setSettings] = useState(null);
   const [categories, setCategories] = useState([]);
   const [menu, setMenu] = useState([]);
   const [active, setActive] = useState('all');
@@ -35,8 +34,8 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    Promise.all([api('/settings'), api('/categories'), api('/menu')])
-      .then(([s, c, m]) => { setSettings(s); setCategories(c); setMenu(m); })
+    Promise.all([api('/categories'), api('/menu')])
+      .then(([c, m]) => { setCategories(c); setMenu(m); })
       .catch((e) => setError(e.message));
   }, []);
 
@@ -70,77 +69,68 @@ export default function Home() {
     }
   };
 
-  const title = settings?.name || 'Bazm بزم';
-  const hasUrdu = title.includes('بزم');
-
   return (
     <div className="storefront">
-      <header className="hero hero-full">
-        <div className="hero-slides" aria-hidden="true">
+      {/* Clean Full-Width Rounded Banner Slideshow (Sweet Greens style) */}
+      <section className="sg-banner-wrap">
+        <div className="sg-banner">
           {HERO_SLIDES.map((src, idx) => (
             <img
               key={src}
               src={src}
-              alt=""
-              className={idx === slide ? 'hero-slide active' : 'hero-slide'}
+              alt={`Bazm banner ${idx + 1}`}
+              className={idx === slide ? 'sg-banner-img active' : 'sg-banner-img'}
             />
           ))}
-          <div className="hero-overlay" />
+
+          <button
+            type="button"
+            className="sg-arrow sg-prev"
+            aria-label="Previous slide"
+            onClick={() => setSlide((s) => (s - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
+          >
+            &lsaquo;
+          </button>
+          <button
+            type="button"
+            className="sg-arrow sg-next"
+            aria-label="Next slide"
+            onClick={() => setSlide((s) => (s + 1) % HERO_SLIDES.length)}
+          >
+            &rsaquo;
+          </button>
+
+          <div className="sg-dots">
+            {HERO_SLIDES.map((_, idx) => (
+              <button
+                key={idx}
+                type="button"
+                className={idx === slide ? 'sg-dot on' : 'sg-dot'}
+                aria-label={`Slide ${idx + 1}`}
+                onClick={() => setSlide(idx)}
+              />
+            ))}
+          </div>
         </div>
+      </section>
 
-        <button
-          type="button"
-          className="hero-arrow hero-prev"
-          aria-label="Previous slide"
-          onClick={() => setSlide((s) => (s - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
-        >
-          &lsaquo;
-        </button>
-        <button
-          type="button"
-          className="hero-arrow hero-next"
-          aria-label="Next slide"
-          onClick={() => setSlide((s) => (s + 1) % HERO_SLIDES.length)}
-        >
-          &rsaquo;
-        </button>
-
-        <div className="hero-content">
-          <span className="hero-eyebrow">Heritage Dining &amp; Online Ordering</span>
-          <h1>
-            {hasUrdu ? (
-              <>
-                {title.replace('بزم', '').trim()}
-                <span className="urdu-hero">بزم</span>
-              </>
-            ) : (
-              title
-            )}
-          </h1>
-          <div className="hero-divider" />
-          <p>{settings?.tagline || 'A gathering of heritage flavors & warm hospitality'}</p>
-          {settings && (
-            <div className="hero-pills">
-              {settings.openingHours && <span className="hero-pill">{settings.openingHours}</span>}
-              {settings.services?.pickup && <span className="hero-pill">Pickup Available</span>}
-              {settings.services?.delivery && <span className="hero-pill">Delivery Available</span>}
-              {settings.phone && <span className="hero-pill">{settings.phone}</span>}
-            </div>
-          )}
-        </div>
-
-        <div className="hero-dots">
-          {HERO_SLIDES.map((_, idx) => (
+      {/* Full-Width Emerald Category Strip right under banner */}
+      <div className="sg-cat-strip">
+        <div className="sg-cat-inner" role="tablist">
+          <button className={active === 'all' ? 'sg-cat-link on' : 'sg-cat-link'} onClick={() => setActive('all')}>
+            ALL MENU
+          </button>
+          {categories.map((c) => (
             <button
-              key={idx}
-              type="button"
-              className={idx === slide ? 'hero-dot on' : 'hero-dot'}
-              aria-label={`Slide ${idx + 1}`}
-              onClick={() => setSlide(idx)}
-            />
+              key={c._id}
+              className={active === c._id ? 'sg-cat-link on' : 'sg-cat-link'}
+              onClick={() => setActive(c._id)}
+            >
+              {c.name}
+            </button>
           ))}
         </div>
-      </header>
+      </div>
 
       {!token && (
         <div className="panel notice-banner row">
@@ -149,16 +139,8 @@ export default function Home() {
         </div>
       )}
 
-      <div className="menu-toolbar">
-        <div className="cat-tabs" role="tablist">
-          <button className={active === 'all' ? 'cat-tab on' : 'cat-tab'} onClick={() => setActive('all')}>All Menu</button>
-          {categories.map((c) => (
-            <button key={c._id} className={active === c._id ? 'cat-tab on' : 'cat-tab'} onClick={() => setActive(c._id)}>
-              {c.name}
-            </button>
-          ))}
-        </div>
-        <div className="search-box">
+      <div className="row" style={{ marginBottom: 22 }}>
+        <div className="search-box" style={{ flex: '1 1 280px', maxWidth: 420 }}>
           <SearchIcon />
           <input
             type="search"
