@@ -2094,6 +2094,8 @@ body {
    SWEET GREENS-STYLE HEADER, CLEAN ROUNDED BANNER & CATEGORY STRIP (Bazm Palette)
    ========================================================= */
 .sg-header {
+  position: relative;
+  top: auto;
   border-bottom: 0;
   overflow: visible;
 }
@@ -2299,7 +2301,7 @@ body {
   border-top: 2px solid var(--gold);
   border-bottom: 2px solid var(--gold);
   position: sticky;
-  top: 68px;
+  top: 0;
   z-index: 30;
 }
 
@@ -2557,7 +2559,7 @@ body {
 }
 
 .menu-section {
-  scroll-margin-top: 136px;
+  scroll-margin-top: 76px;
 }
 
 a,

@@ -56,7 +56,7 @@ export default function Home() {
   useEffect(() => {
     const onScroll = () => {
       if (sections.length === 0) return;
-      const offset = 170;
+      const offset = 105;
       let current = 'all';
       for (const sec of sections) {
         const el = document.getElementById(`cat-sec-${sec.id}`);
