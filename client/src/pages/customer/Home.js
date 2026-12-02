@@ -168,14 +168,34 @@ export default function Home() {
               <span className="muted">{sec.items.length} item{sec.items.length !== 1 ? 's' : ''}</span>
             </div>
           )}
-          <div className="menu-grid">
+          <div className="menu-grid sg-dish-grid">
             {sec.items.map((i) => {
               const inCart = qtyInCart(i._id);
               const hasPortions = i.portions && i.portions.length > 0;
               const minPrice = hasPortions ? Math.min(...i.portions.map((p) => p.price)) : i.price;
+              const outOfStock = i.inStock === false;
               return (
-                <article className="dish-card" key={i._id}>
-                  <div className="dish-media">
+                <article
+                  className={outOfStock ? 'sg-dish-card is-out' : 'sg-dish-card'}
+                  key={i._id}
+                  onClick={() => !isStaff && !outOfStock && handleAdd(i)}
+                >
+                  <div className="sg-dish-info">
+                    <h3>{i.name}</h3>
+                    <p className="sg-dish-desc">{i.description || 'Freshly prepared to order at Bazm.'}</p>
+                    <div className="sg-dish-bottom">
+                      <span className="sg-price-pill">
+                        {hasPortions ? `From Rs. ${minPrice}` : `Rs. ${i.price}`}
+                      </span>
+                      {outOfStock ? (
+                        <span className="inv-pill inv-out">Out of Stock</span>
+                      ) : isCustomizable(i) ? (
+                        <span className="badge">{hasPortions ? `${i.portions.length} sizes` : 'Custom'}</span>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="sg-dish-media">
                     {i.image ? (
                       <img src={i.image} alt={i.name} loading="lazy" />
                     ) : (
@@ -183,31 +203,21 @@ export default function Home() {
                         <span>بزم</span>
                       </div>
                     )}
-                    {token && !isStaff && inCart > 0 && <span className="dish-qty">{inCart} in bag</span>}
-                  </div>
-                  <div className="dish-body">
-                    <h3>{i.name}</h3>
-                    <p className="muted">{i.description || 'Freshly prepared to order at Bazm.'}</p>
-                    {isCustomizable(i) && (
-                      <div style={{ marginBottom: 10 }}>
-                        <span className="badge">
-                          {hasPortions ? `${i.portions.length} sizes` : 'Customizable'}
-                          {i.addons?.length > 0 ? ` · ${i.addons.length} add-ons` : ''}
-                        </span>
-                      </div>
+                    {token && !isStaff && inCart > 0 && <span className="sg-bag-pill">{inCart} in bag</span>}
+                    {!isStaff && !outOfStock && (
+                      <button
+                        type="button"
+                        className="sg-plus-btn"
+                        title={token ? (isCustomizable(i) ? 'Customize & add' : 'Add to cart') : 'Log in to order'}
+                        aria-label={`Add ${i.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleAdd(i);
+                        }}
+                      >
+                        +
+                      </button>
                     )}
-                    <div className="dish-foot">
-                      <span className="price">{hasPortions ? `From Rs. ${minPrice}` : `Rs. ${i.price}`}</span>
-                      {!isStaff && (
-                        i.inStock === false ? (
-                          <span className="inv-pill inv-out">Out of Stock</span>
-                        ) : (
-                          <button className="add-btn" onClick={() => handleAdd(i)}>
-                            {token ? (isCustomizable(i) ? 'Customize' : '+ Add') : 'Sign in'}
-                          </button>
-                        )
-                      )}
-                    </div>
                   </div>
                 </article>
               );
