@@ -2545,3 +2545,27 @@ body {
     height: 112px;
   }
 }
+
+/* Hide scrollbar on category strip + scroll offset + Burger (🍔) pointer */
+.sg-cat-inner {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.sg-cat-inner::-webkit-scrollbar {
+  display: none;
+}
+
+.menu-section {
+  scroll-margin-top: 136px;
+}
+
+a,
+button,
+select,
+.sg-dish-card,
+.order-summary-card,
+.icon-btn,
+.option-pill {
+  cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'><text y='24' font-size='24'>🍔</text></svg>") 16 16, pointer;
+}

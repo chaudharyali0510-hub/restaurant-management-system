@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, assetUrl } from '../../services/api';
 import { useCart } from '../../context/CartContext';
@@ -23,6 +23,7 @@ export default function Home() {
   const [customizing, setCustomizing] = useState(null);
   const [slide, setSlide] = useState(0);
   const [error, setError] = useState('');
+  const tabRefs = useRef({});
   const { items: cartItems, add, count, subtotal } = useCart();
   const { token, user } = useAuth();
   const nav = useNavigate();
@@ -45,17 +46,45 @@ export default function Home() {
     item.name.toLowerCase().includes(q) ||
     (item.description || '').toLowerCase().includes(q);
 
-  const filtered = menu.filter((i) => (active === 'all' || i.category?._id === active) && matches(i));
+  const filtered = menu.filter(matches);
 
-  const sections =
-    active === 'all'
-      ? categories
-          .map((c) => ({ id: c._id, name: c.name, image: c.image, items: filtered.filter((i) => i.category?._id === c._id) }))
-          .filter((s) => s.items.length > 0)
-      : (() => {
-          const c = categories.find((x) => x._id === active);
-          return [{ id: active, name: c?.name || 'Menu', image: c?.image, items: filtered }];
-        })();
+  const sections = categories
+    .map((c) => ({ id: c._id, name: c.name, image: c.image, items: filtered.filter((i) => i.category?._id === c._id) }))
+    .filter((s) => s.items.length > 0);
+
+  // Scroll-spy: update highlighted category as user scrolls through sections
+  useEffect(() => {
+    const onScroll = () => {
+      if (sections.length === 0) return;
+      const offset = 170;
+      let current = 'all';
+      for (const sec of sections) {
+        const el = document.getElementById(`cat-sec-${sec.id}`);
+        if (el && el.getBoundingClientRect().top <= offset) {
+          current = sec.id;
+        }
+      }
+      setActive((prev) => (prev === current ? prev : current));
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [sections]);
+
+  // Keep the active category tab visible inside the horizontal strip
+  useEffect(() => {
+    const btn = tabRefs.current[active];
+    if (btn) btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }, [active]);
+
+  const jumpToCategory = (id) => {
+    setActive(id);
+    if (id === 'all') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const el = document.getElementById(`cat-sec-${id}`);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const qtyInCart = (id) => cartItems.filter((i) => i._id === id).reduce((s, i) => s + i.quantity, 0);
   const isCustomizable = (item) => (item.portions && item.portions.length > 0) || (item.addons && item.addons.length > 0);
@@ -120,14 +149,19 @@ export default function Home() {
       {/* Full-Width Emerald Category Strip right under banner */}
       <div className="sg-cat-strip">
         <div className="sg-cat-inner" role="tablist">
-          <button className={active === 'all' ? 'sg-cat-link on' : 'sg-cat-link'} onClick={() => setActive('all')}>
+          <button
+            ref={(el) => { tabRefs.current.all = el; }}
+            className={active === 'all' ? 'sg-cat-link on' : 'sg-cat-link'}
+            onClick={() => jumpToCategory('all')}
+          >
             ALL MENU
           </button>
           {categories.map((c) => (
             <button
               key={c._id}
+              ref={(el) => { tabRefs.current[c._id] = el; }}
               className={active === c._id ? 'sg-cat-link on' : 'sg-cat-link'}
-              onClick={() => setActive(c._id)}
+              onClick={() => jumpToCategory(c._id)}
             >
               {c.name}
             </button>
@@ -157,7 +191,7 @@ export default function Home() {
       {error && <p className="error">{error}</p>}
 
       {sections.map((sec) => (
-        <section className="menu-section" key={sec.id}>
+        <section className="menu-section" id={`cat-sec-${sec.id}`} key={sec.id}>
           {sec.image ? (
             <div className="cat-banner-wrap">
               <img src={assetUrl(sec.image)} alt={sec.name} className="cat-banner-img" loading="lazy" />
