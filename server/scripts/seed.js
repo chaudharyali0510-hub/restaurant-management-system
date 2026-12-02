@@ -7,9 +7,17 @@ const Settings = require('../models/Settings');
 
 async function seed() {
   await Settings.get();
+  const isProd = process.env.NODE_ENV === 'production';
   const email = (process.env.ADMIN_EMAIL || 'admin@restaurant.local').toLowerCase();
+  const envPass = process.env.ADMIN_PASSWORD;
+
+  if (isProd && (!envPass || envPass === 'ChangeMe123!' || envPass.length < 12)) {
+    throw new Error('In production, ADMIN_PASSWORD must be explicitly set (>= 12 chars) and cannot use the default password.');
+  }
+
   if (!(await User.exists({ email }))) {
-    await User.create({ name: 'Admin', email, password: process.env.ADMIN_PASSWORD || 'ChangeMe123!', role: 'admin' });
+    const password = envPass || 'ChangeMe123!';
+    await User.create({ name: 'Admin', email, password, role: 'admin' });
     console.log(`Created admin ${email}`);
   }
   if (process.argv.includes('--sample') || seed.sample) {

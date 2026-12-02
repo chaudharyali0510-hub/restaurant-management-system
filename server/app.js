@@ -2,12 +2,24 @@ const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
+const { sanitizeInput } = require('./middleware/sanitize');
 const { notFound, errorHandler } = require('./middleware/error');
 
 const app = express();
+
+// Trust reverse proxy headers when deployed behind Nginx / Cloudflare / PaaS
+if (process.env.TRUST_PROXY) {
+  app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : Number(process.env.TRUST_PROXY) || 1);
+}
+
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-app.use(cors({ origin: process.env.CLIENT_URL || 'http://localhost:3000' }));
-app.use(express.json({ limit: '12mb' }));
+app.use(cors({ origin: process.env.CLIENT_URL || 'http://localhost:3000', credentials: true }));
+
+// Route-specific 10mb body parser ONLY for category image uploads; 100kb global limit everywhere else.
+app.use('/api/categories/upload', express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '100kb' }));
+app.use(sanitizeInput);
+
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
@@ -29,6 +41,3 @@ app.use('/api/riders', require('./routes/riders'));
 app.use(notFound);
 app.use(errorHandler);
 module.exports = app;
-
-
-

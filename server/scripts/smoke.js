@@ -1,5 +1,7 @@
-// End-to-end API check on an in-memory MongoDB: node scripts/smoke.js
-process.env.JWT_SECRET = 'test-secret';
+// End-to-end API check on local MongoDB: node scripts/smoke.js
+process.env.JWT_SECRET = 'test-secret-with-at-least-32-characters-for-hs256';
+const fs = require('fs');
+const path = require('path');
 const assert = require('assert');
 const mongoose = require('mongoose');
 const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke-test';
@@ -360,6 +362,85 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   ok('POS order rejected when ingredient is out of stock (400)', r.status === 400);
   r = await call('GET', '/inventory', null, admin);
   ok('inventory summary counts outOfStock & expired items', r.body.summary.outOfStock >= 1 && r.body.summary.expired >= 1);
+
+  // ---- Security Remediation Phase 1 Verification (F-01 to F-05) ----
+  // F-01: public menu strips internal ingredients; ?all=true restricted to manager/admin
+  r = await call('GET', '/menu');
+  ok('F-01: public menu strips internal ingredients', r.status === 200 && r.body.every((i) => i.ingredients === undefined));
+  r = await call('GET', '/menu?all=true', null, custToken);
+  ok('F-01: customer blocked from /menu?all=true (403)', r.status === 403);
+  r = await call('GET', '/menu?all=true', null, mgrToken);
+  ok('F-01: manager can access /menu?all=true with ingredients', r.status === 200 && r.body.some((i) => Array.isArray(i.ingredients) && i.ingredients.length > 0));
+
+  // F-02: NoSQL injection rejected & employees?role=customer blocked
+  r = await call('GET', '/menu?category[$ne]=null');
+  ok('F-02: NoSQL operator in menu query rejected (400)', r.status === 400);
+  r = await call('GET', '/orders?status[$ne]=cancelled', null, admin);
+  ok('F-02: NoSQL operator in orders query rejected (400)', r.status === 400);
+  r = await call('POST', '/auth/login', { email: { $ne: '' }, password: 'x' });
+  ok('F-02: NoSQL operator in login body rejected (400)', r.status === 400);
+  r = await call('GET', '/employees?role=customer', null, mgrToken);
+  ok('F-02: manager cannot query customer role via /employees (400)', r.status === 400);
+
+  // F-03: HttpOnly cookie, CSRF header check, server-side logout & password-change revocation
+  const loginRes = await fetch(base + '/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'ali@cust.local', password: 'password123' }),
+  });
+  const setCookie = loginRes.headers.get('set-cookie') || '';
+  ok('F-03: login sets HttpOnly bazm_token cookie', setCookie.includes('bazm_token=') && /httponly/i.test(setCookie));
+  const cookiePair = setCookie.split(';')[0];
+  const csrfFail = await fetch(base + '/auth/logout', { method: 'POST', headers: { Cookie: cookiePair } });
+  ok('F-03: cookie-auth mutating request without CSRF header rejected (403)', csrfFail.status === 403);
+  const { token: revToken } = await loginRes.json();
+  r = await call('POST', '/auth/logout', null, revToken);
+  ok('F-03: server-side logout succeeds', r.status === 200);
+  r = await call('GET', '/auth/me', null, revToken);
+  ok('F-03: revoked token rejected after logout (401)', r.status === 401);
+  const tmpUser = (await call('POST', '/employees', { name: 'RevTest', email: 'rev@x.com', password: 'password123', role: 'waiter' }, admin)).body;
+  const tmpToken = (await call('POST', '/auth/login', { email: 'rev@x.com', password: 'password123' })).body.token;
+  await call('PUT', `/users/${tmpUser._id}`, { password: 'newpassword123' }, admin);
+  r = await call('GET', '/auth/me', null, tmpToken);
+  ok('F-03: password change revokes existing JWT (401)', r.status === 401);
+
+  // F-04: password length <= 72, per-account brute-force cooldown, prod seed check
+  r = await call('POST', '/auth/signup', { name: 'Long', email: 'long@x.com', phone: '+923009999999', password: 'a'.repeat(73) });
+  ok('F-04: password > 72 chars rejected (400)', r.status === 400);
+  for (let i = 0; i < 5; i++) {
+    await call('POST', '/auth/login', { email: 'rev@x.com', password: 'wrongpassword' });
+  }
+  r = await call('POST', '/auth/login', { email: 'rev@x.com', password: 'wrongpassword' });
+  ok('F-04: per-account progressive cooldown triggers after 5 failures (429)', r.status === 429);
+  const prevEnv = process.env.NODE_ENV;
+  const prevAdminPass = process.env.ADMIN_PASSWORD;
+  process.env.NODE_ENV = 'production';
+  delete process.env.ADMIN_PASSWORD;
+  let prodSeedBlocked = false;
+  try { await seed(); } catch { prodSeedBlocked = true; }
+  process.env.NODE_ENV = prevEnv;
+  if (prevAdminPass !== undefined) process.env.ADMIN_PASSWORD = prevAdminPass;
+  ok('F-04: production seed refuses default admin password', prodSeedBlocked);
+
+  // F-05: upload magic bytes, Sharp WebP re-encode, orphan cleanup, 100kb global limit
+  const fakePng = 'data:image/png;base64,' + Buffer.from('not-a-real-png-file-payload').toString('base64');
+  r = await call('POST', '/categories/upload', { dataUrl: fakePng }, admin);
+  ok('F-05: upload rejects disguised non-image bytes (400)', r.status === 400);
+  const realPng1x1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+  r = await call('POST', '/categories/upload', { dataUrl: realPng1x1 }, admin);
+  ok('F-05: upload validates & re-encodes real PNG to WebP', r.status === 201 && r.body.url.endsWith('.webp'));
+  const uploadedFile = path.join(__dirname, '..', r.body.url);
+  const upCat = (await call('POST', '/categories', { name: 'UploadCat', image: r.body.url }, admin)).body;
+  await call('DELETE', `/categories/${upCat._id}`, null, admin);
+  await new Promise((res) => setTimeout(res, 100));
+  ok('F-05: deleting category cleans up uploaded file from disk', !fs.existsSync(uploadedFile));
+  const bigBody = await fetch(base + '/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'a@b.com', password: 'x', junk: 'A'.repeat(150 * 1024) }),
+  });
+  ok('F-05: global JSON limit blocks > 100kb on non-upload routes (413)', bigBody.status === 413);
+
   console.log(`\nAll ${n} checks passed`);
   server.close();
   await mongoose.connection.dropDatabase();

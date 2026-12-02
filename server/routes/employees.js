@@ -109,8 +109,18 @@ router.patch('/requests/:id', protect, authorize(), async (req, res, next) => {
 router.get('/', protect, authorize('manager'), async (req, res, next) => {
   try {
     const filter = { role: { $ne: 'customer' } };
-    if (req.query.role) filter.role = req.query.role;
-    if (req.query.active) filter.isActive = req.query.active === 'true';
+    if (req.query.role !== undefined) {
+      if (typeof req.query.role !== 'string' || !STAFF_ROLES.includes(req.query.role)) {
+        throw new HttpError(400, 'Invalid staff role filter');
+      }
+      filter.role = req.query.role;
+    }
+    if (req.query.active !== undefined) {
+      if (req.query.active !== 'true' && req.query.active !== 'false') {
+        throw new HttpError(400, 'Invalid active filter');
+      }
+      filter.isActive = req.query.active === 'true';
+    }
     res.json(await User.find(filter).sort('name'));
   } catch (e) {
     next(e);

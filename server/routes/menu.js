@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const router = require('express').Router();
 const MenuItem = require('../models/MenuItem');
 const { protect, authorize } = require('../middleware/auth');
@@ -12,16 +13,34 @@ const pick = (b) => {
   return data;
 };
 const staff = [protect, authorize('manager')];
+const runMiddleware = (fn, req, res) => new Promise((resolve, reject) => fn(req, res, (e) => (e ? reject(e) : resolve())));
 
-// Public menu: same data the POS uses. ?all=true (staff only) includes unavailable items.
+// Public menu: same data the POS uses.
+// ?all=true requires manager/admin authorization and includes unavailable items & internal recipe ingredients.
 router.get('/', async (req, res, next) => {
   try {
     let filter = { isAvailable: true };
-    if (req.query.all === 'true') {
-      await new Promise((resolve, reject) => protect(req, res, (e) => (e ? reject(e) : resolve())));
-      filter = {};
+    let includeInternal = false;
+
+    if (req.query.all !== undefined) {
+      if (req.query.all !== 'true' && req.query.all !== 'false') {
+        throw new HttpError(400, 'Invalid all query parameter');
+      }
+      if (req.query.all === 'true') {
+        await runMiddleware(protect, req, res);
+        await runMiddleware(authorize('manager'), req, res);
+        filter = {};
+        includeInternal = true;
+      }
     }
-    if (req.query.category) filter.category = req.query.category;
+
+    if (req.query.category !== undefined) {
+      if (typeof req.query.category !== 'string' || !mongoose.isValidObjectId(req.query.category)) {
+        throw new HttpError(400, 'Invalid category filter');
+      }
+      filter.category = req.query.category;
+    }
+
     const docs = await MenuItem.find(filter)
       .populate('category', 'name')
       .populate('ingredients.ingredient', 'name unit quantity expiryDate')
@@ -36,6 +55,9 @@ router.get('/', async (req, res, next) => {
           r.ingredient.quantity < r.quantity ||
           (r.ingredient.expiryDate && new Date(r.ingredient.expiryDate) < now)
       );
+      if (!includeInternal) {
+        delete obj.ingredients;
+      }
       return { ...obj, inStock: !missing };
     });
     res.json(withStock);
@@ -85,5 +107,3 @@ router.delete('/:id', staff, async (req, res, next) => {
 });
 
 module.exports = router;
-
-

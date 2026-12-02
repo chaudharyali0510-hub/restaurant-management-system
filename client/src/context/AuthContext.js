@@ -1,17 +1,38 @@
-import { createContext, useContext, useState, useCallback } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { api } from '../services/api';
 
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
 
 export function AuthProvider({ children }) {
-  const [token, setToken] = useState(() => localStorage.getItem('token'));
-  const [user, setUser] = useState(() => JSON.parse(localStorage.getItem('user') || 'null'));
+  // JWT is stored exclusively in an HttpOnly cookie (never in localStorage).
+  // Clean up any legacy localStorage token left from earlier versions.
+  const [user, setUser] = useState(() => {
+    localStorage.removeItem('token');
+    try {
+      return JSON.parse(localStorage.getItem('user') || 'null');
+    } catch {
+      return null;
+    }
+  });
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    api('/auth/me')
+      .then((u) => {
+        localStorage.setItem('user', JSON.stringify(u));
+        setUser(u);
+      })
+      .catch(() => {
+        localStorage.removeItem('user');
+        setUser(null);
+      })
+      .finally(() => setLoading(false));
+  }, []);
 
   const saveSession = useCallback((data) => {
-    localStorage.setItem('token', data.token);
+    localStorage.removeItem('token');
     localStorage.setItem('user', JSON.stringify(data.user));
-    setToken(data.token);
     setUser(data.user);
     return data.user;
   }, []);
@@ -26,12 +47,23 @@ export function AuthProvider({ children }) {
     return saveSession(data);
   }, [saveSession]);
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    try {
+      await api('/auth/logout', { method: 'POST' });
+    } catch {
+      // ignore if session already expired
+    }
     localStorage.removeItem('token');
     localStorage.removeItem('user');
-    setToken(null);
     setUser(null);
   }, []);
 
-  return <AuthContext.Provider value={{ token, user, login, signup, logout }}>{children}</AuthContext.Provider>;
+  // Expose a sentinel 'cookie' value as `token` when authenticated so existing truthy checks keep working.
+  const token = user ? 'cookie' : null;
+
+  return (
+    <AuthContext.Provider value={{ token, user, loading, login, signup, logout }}>
+      {children}
+    </AuthContext.Provider>
+  );
 }

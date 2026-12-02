@@ -270,11 +270,23 @@ router.get('/track/:reference', async (req, res, next) => {
   }
 });
 
+const ALLOWED_SOURCES = ['website', 'pos', 'whatsapp'];
+
 router.get('/', staff, async (req, res, next) => {
   try {
     const filter = {};
-    if (req.query.status) filter.status = req.query.status;
-    if (req.query.source) filter.source = req.query.source;
+    if (req.query.status !== undefined) {
+      if (typeof req.query.status !== 'string' || !Order.STATUSES.includes(req.query.status)) {
+        throw new HttpError(400, 'Invalid status filter');
+      }
+      filter.status = req.query.status;
+    }
+    if (req.query.source !== undefined) {
+      if (typeof req.query.source !== 'string' || !ALLOWED_SOURCES.includes(req.query.source)) {
+        throw new HttpError(400, 'Invalid source filter');
+      }
+      filter.source = req.query.source;
+    }
     // Waiters only handle in-house POS orders, never website orders.
     if (req.user.role === 'waiter') filter.source = 'pos';
     res.json(
