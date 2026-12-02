@@ -43,10 +43,18 @@ export default function App() {
   const { user, logout } = useAuth();
   const { count } = useCart();
   const [settings, setSettings] = useState(null);
+  const [introState, setIntroState] = useState('show'); // 'show' -> 'exit' -> 'done'
   const nav = useNavigate();
   const location = useLocation();
   const isStaff = Boolean(user && user.role !== 'customer');
   const isStaffPage = location.pathname.startsWith('/staff');
+
+  useEffect(() => {
+    if (isStaffPage) { setIntroState('done'); return; }
+    const t1 = setTimeout(() => setIntroState('exit'), 950);
+    const t2 = setTimeout(() => setIntroState('done'), 1450);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, [isStaffPage]);
 
   useEffect(() => {
     if (!isStaffPage) api('/settings').then(setSettings).catch(() => {});
@@ -67,6 +75,16 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      {introState !== 'done' && (
+        <div className={introState === 'exit' ? 'bazm-intro exit' : 'bazm-intro'} aria-hidden="true">
+          <div className="bazm-intro-seal">
+            <span className="bazm-intro-en">BAZM</span>
+            <span className="bazm-intro-ur">بزم</span>
+          </div>
+          <div className="bazm-intro-line" />
+          <p className="bazm-intro-tag">A gathering of heritage flavors</p>
+        </div>
+      )}
       <header className="nav-wrap sg-header">
         <nav className="nav sg-nav">
           <div className="sg-pills">

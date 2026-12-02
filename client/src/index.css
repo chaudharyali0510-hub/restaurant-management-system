@@ -2571,3 +2571,108 @@ select,
 .option-pill {
   cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'><text y='24' font-size='24'>🍔</text></svg>") 16 16, pointer;
 }
+
+/* Opening Splash Reveal & Smooth Entrance Animations */
+@keyframes bazmSealIn {
+  0% { opacity: 0; transform: scale(0.76) translateY(14px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes bazmLineExpand {
+  0% { width: 0; opacity: 0; }
+  100% { width: 96px; opacity: 1; }
+}
+
+@keyframes bazmFadeUp {
+  0% { opacity: 0; transform: translateY(16px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes modalPop {
+  0% { opacity: 0; transform: scale(0.94) translateY(10px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.bazm-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: radial-gradient(circle at center, #075B46 0%, #123E3A 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.5s ease, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bazm-intro.exit {
+  opacity: 0;
+  transform: translateY(-28px);
+  pointer-events: none;
+}
+
+.bazm-intro-seal {
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  border: 3.5px solid var(--gold);
+  background: rgba(18, 62, 58, 0.65);
+  box-shadow: 0 0 0 10px rgba(217, 155, 50, 0.14), 0 14px 36px rgba(0, 0, 0, 0.32);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  animation: bazmSealIn 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.bazm-intro-en {
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: 1.4rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--cream);
+  line-height: 1;
+}
+
+.bazm-intro-ur {
+  font-family: 'Amiri', serif;
+  font-size: 2.2rem;
+  font-weight: 700;
+  color: var(--gold);
+  line-height: 1.05;
+}
+
+.bazm-intro-line {
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--gold), transparent);
+  margin: 18px 0 10px;
+  animation: bazmLineExpand 0.6s ease 0.2s both;
+}
+
+.bazm-intro-tag {
+  margin: 0;
+  color: rgba(255, 248, 237, 0.9);
+  font-family: 'Playfair Display', Georgia, serif;
+  font-style: italic;
+  font-size: 1.05rem;
+  letter-spacing: 0.03em;
+  animation: bazmFadeUp 0.55s ease 0.25s both;
+}
+
+.sg-banner {
+  animation: bazmFadeUp 0.6s ease both;
+}
+
+.sg-dish-card {
+  animation: bazmFadeUp 0.45s ease both;
+}
+
+.modal-box {
+  animation: modalPop 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bazm-intro { display: none; }
+  .sg-banner, .sg-dish-card, .modal-box { animation: none; }
+}
