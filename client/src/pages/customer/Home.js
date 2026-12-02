@@ -6,6 +6,15 @@ import { useAuth } from '../../context/AuthContext';
 import { SearchIcon } from '../../components/Icons';
 import CustomizeModal from '../../components/CustomizeModal';
 
+const HERO_SLIDES = [
+  'Gemini_Generated_Image_olzgwholzgwholzg.png',
+  'Gemini_Generated_Image_olzgwholzgwholzg (1).png',
+  'Gemini_Generated_Image_olzgwholzgwholzg (2).png',
+  'Gemini_Generated_Image_olzgwholzgwholzg (3).png',
+  'Gemini_Generated_Image_olzgwholzgwholzg (4).png',
+  'Gemini_Generated_Image_olzgwholzgwholzg (5).png',
+].map((name) => `${process.env.PUBLIC_URL}/${encodeURIComponent(name)}`);
+
 export default function Home() {
   const [settings, setSettings] = useState(null);
   const [categories, setCategories] = useState([]);
@@ -13,11 +22,17 @@ export default function Home() {
   const [active, setActive] = useState('all');
   const [query, setQuery] = useState('');
   const [customizing, setCustomizing] = useState(null);
+  const [slide, setSlide] = useState(0);
   const [error, setError] = useState('');
   const { items: cartItems, add, count, subtotal } = useCart();
   const { token, user } = useAuth();
   const nav = useNavigate();
   const isStaff = Boolean(user && user.role !== 'customer');
+
+  useEffect(() => {
+    const t = setInterval(() => setSlide((s) => (s + 1) % HERO_SLIDES.length), 4500);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     Promise.all([api('/settings'), api('/categories'), api('/menu')])
@@ -60,28 +75,71 @@ export default function Home() {
 
   return (
     <div className="storefront">
-      <header className="hero">
-        <span className="hero-eyebrow">Heritage Dining &amp; Online Ordering</span>
-        <h1>
-          {hasUrdu ? (
-            <>
-              {title.replace('بزم', '').trim()}
-              <span className="urdu-hero">بزم</span>
-            </>
-          ) : (
-            title
+      <header className="hero hero-full">
+        <div className="hero-slides" aria-hidden="true">
+          {HERO_SLIDES.map((src, idx) => (
+            <img
+              key={src}
+              src={src}
+              alt=""
+              className={idx === slide ? 'hero-slide active' : 'hero-slide'}
+            />
+          ))}
+          <div className="hero-overlay" />
+        </div>
+
+        <button
+          type="button"
+          className="hero-arrow hero-prev"
+          aria-label="Previous slide"
+          onClick={() => setSlide((s) => (s - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
+        >
+          &lsaquo;
+        </button>
+        <button
+          type="button"
+          className="hero-arrow hero-next"
+          aria-label="Next slide"
+          onClick={() => setSlide((s) => (s + 1) % HERO_SLIDES.length)}
+        >
+          &rsaquo;
+        </button>
+
+        <div className="hero-content">
+          <span className="hero-eyebrow">Heritage Dining &amp; Online Ordering</span>
+          <h1>
+            {hasUrdu ? (
+              <>
+                {title.replace('بزم', '').trim()}
+                <span className="urdu-hero">بزم</span>
+              </>
+            ) : (
+              title
+            )}
+          </h1>
+          <div className="hero-divider" />
+          <p>{settings?.tagline || 'A gathering of heritage flavors & warm hospitality'}</p>
+          {settings && (
+            <div className="hero-pills">
+              {settings.openingHours && <span className="hero-pill">{settings.openingHours}</span>}
+              {settings.services?.pickup && <span className="hero-pill">Pickup Available</span>}
+              {settings.services?.delivery && <span className="hero-pill">Delivery Available</span>}
+              {settings.phone && <span className="hero-pill">{settings.phone}</span>}
+            </div>
           )}
-        </h1>
-        <div className="hero-divider" />
-        <p>{settings?.tagline || 'A gathering of heritage flavors & warm hospitality'}</p>
-        {settings && (
-          <div className="hero-pills">
-            {settings.openingHours && <span className="hero-pill">{settings.openingHours}</span>}
-            {settings.services?.pickup && <span className="hero-pill">Pickup Available</span>}
-            {settings.services?.delivery && <span className="hero-pill">Delivery Available</span>}
-            {settings.phone && <span className="hero-pill">{settings.phone}</span>}
-          </div>
-        )}
+        </div>
+
+        <div className="hero-dots">
+          {HERO_SLIDES.map((_, idx) => (
+            <button
+              key={idx}
+              type="button"
+              className={idx === slide ? 'hero-dot on' : 'hero-dot'}
+              aria-label={`Slide ${idx + 1}`}
+              onClick={() => setSlide(idx)}
+            />
+          ))}
+        </div>
       </header>
 
       {!token && (
