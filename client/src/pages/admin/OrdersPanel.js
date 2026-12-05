@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { ReceiptIcon, SearchIcon, CartIcon, PlayIcon, CheckCircleIcon, XCircleIcon } from '../../components/Icons';
@@ -61,6 +61,64 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
     () => visibleOrders.find((o) => o._id === selectedId) || visibleOrders[0] || null,
     [visibleOrders, selectedId]
   );
+
+  const detailRef = useRef(null);
+
+  // Bi-directional sticky scroll for tall order details:
+  // scrolling down scrolls the detail card to its bottom and pins it there;
+  // scrolling up immediately brings the top of the detail card back into view and pins it at the top.
+  useEffect(() => {
+    const card = detailRef.current;
+    if (!card) return;
+    const TOP_OFFSET = 82;
+    const BOTTOM_GAP = 20;
+    let currentTop = TOP_OFFSET;
+    let lastScrollY = window.scrollY;
+    card.style.top = `${TOP_OFFSET}px`;
+
+    const clampCurrent = () => {
+      const minTop = Math.min(TOP_OFFSET, window.innerHeight - card.offsetHeight - BOTTOM_GAP);
+      if (minTop >= TOP_OFFSET) {
+        currentTop = TOP_OFFSET;
+      } else {
+        currentTop = Math.max(minTop, Math.min(TOP_OFFSET, currentTop));
+      }
+      card.style.top = `${currentTop}px`;
+    };
+
+    const onScroll = () => {
+      const y = window.scrollY;
+      const delta = y - lastScrollY;
+      lastScrollY = y;
+      if (delta === 0) return;
+
+      const splitRect = card.parentElement ? card.parentElement.getBoundingClientRect() : null;
+      const minTop = Math.min(TOP_OFFSET, window.innerHeight - card.offsetHeight - BOTTOM_GAP);
+
+      if (minTop >= TOP_OFFSET || (splitRect && splitRect.top >= TOP_OFFSET)) {
+        currentTop = TOP_OFFSET;
+      } else {
+        const rectTop = card.getBoundingClientRect().top;
+        const base = Math.max(minTop, Math.min(TOP_OFFSET, rectTop));
+        currentTop = Math.max(minTop, Math.min(TOP_OFFSET, base - delta));
+      }
+      card.style.top = `${currentTop}px`;
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', clampCurrent);
+    let ro;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(clampCurrent);
+      ro.observe(card);
+    }
+
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', clampCurrent);
+      if (ro) ro.disconnect();
+    };
+  }, [selected?._id]);
 
   const update = async (id, body, order) => {
     setError('');
@@ -395,7 +453,7 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
           </div>
 
           {selected && (
-            <div className="orders-detail-card orders-detail-desktop">
+            <div ref={detailRef} className="orders-detail-card orders-detail-desktop">
               {renderDetailContent(false)}
             </div>
           )}

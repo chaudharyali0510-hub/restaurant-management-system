@@ -18,12 +18,16 @@ const HERO_SLIDES = [
 export default function Home() {
   const [categories, setCategories] = useState([]);
   const [menu, setMenu] = useState([]);
-  const [active, setActive] = useState('all');
+  const [active, setActive] = useState('');
   const [query, setQuery] = useState('');
   const [customizing, setCustomizing] = useState(null);
   const [slide, setSlide] = useState(0);
   const [error, setError] = useState('');
+  const stripRef = useRef(null);
   const tabRefs = useRef({});
+  const sectionsRef = useRef([]);
+  const jumpLockRef = useRef(false);
+  const jumpCleanupRef = useRef(null);
   const { items: cartItems, add, count, subtotal } = useCart();
   const { token, user } = useAuth();
   const nav = useNavigate();
@@ -36,7 +40,11 @@ export default function Home() {
 
   useEffect(() => {
     Promise.all([api('/categories'), api('/menu')])
-      .then(([c, m]) => { setCategories(c); setMenu(m); })
+      .then(([c, m]) => {
+        setCategories(c);
+        setMenu(m);
+        if (c.length > 0) setActive((prev) => prev || c[0]._id);
+      })
       .catch((e) => setError(e.message));
   }, []);
 
@@ -51,14 +59,17 @@ export default function Home() {
   const sections = categories
     .map((c) => ({ id: c._id, name: c.name, image: c.image, items: filtered.filter((i) => i.category?._id === c._id) }))
     .filter((s) => s.items.length > 0);
+  sectionsRef.current = sections;
 
   // Scroll-spy: update highlighted category as user scrolls through sections
   useEffect(() => {
     const onScroll = () => {
-      if (sections.length === 0) return;
+      if (jumpLockRef.current) return;
+      const secs = sectionsRef.current;
+      if (secs.length === 0) return;
       const offset = 105;
-      let current = 'all';
-      for (const sec of sections) {
+      let current = secs[0].id;
+      for (const sec of secs) {
         const el = document.getElementById(`cat-sec-${sec.id}`);
         if (el && el.getBoundingClientRect().top <= offset) {
           current = sec.id;
@@ -67,23 +78,46 @@ export default function Home() {
       setActive((prev) => (prev === current ? prev : current));
     };
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [sections]);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (jumpCleanupRef.current) jumpCleanupRef.current();
+    };
+  }, []);
 
   // Keep the active category tab visible inside the horizontal strip
+  // (scroll only the strip itself so it never cancels vertical window scrolling)
   useEffect(() => {
+    const strip = stripRef.current;
     const btn = tabRefs.current[active];
-    if (btn) btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    if (!strip || !btn) return;
+    const stripRect = strip.getBoundingClientRect();
+    const btnRect = btn.getBoundingClientRect();
+    const targetLeft = strip.scrollLeft + (btnRect.left - stripRect.left) - (strip.clientWidth - btnRect.width) / 2;
+    strip.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
   }, [active]);
 
   const jumpToCategory = (id) => {
     setActive(id);
-    if (id === 'all') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
+    if (jumpCleanupRef.current) jumpCleanupRef.current();
+    jumpLockRef.current = true;
+    const unlock = () => {
+      jumpLockRef.current = false;
+      clearTimeout(timer);
+      window.removeEventListener('scrollend', unlock);
+      jumpCleanupRef.current = null;
+    };
+    const timer = setTimeout(unlock, 900);
+    window.addEventListener('scrollend', unlock, { once: true });
+    jumpCleanupRef.current = unlock;
+
     const el = document.getElementById(`cat-sec-${id}`);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (el) {
+      const stripH = stripRef.current ? stripRef.current.offsetHeight : 60;
+      const top = el.getBoundingClientRect().top + window.scrollY - stripH - 16;
+      window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    } else {
+      unlock();
+    }
   };
 
   const qtyInCart = (id) => cartItems.filter((i) => i._id === id).reduce((s, i) => s + i.quantity, 0);
@@ -148,14 +182,7 @@ export default function Home() {
 
       {/* Full-Width Emerald Category Strip right under banner */}
       <div className="sg-cat-strip">
-        <div className="sg-cat-inner" role="tablist">
-          <button
-            ref={(el) => { tabRefs.current.all = el; }}
-            className={active === 'all' ? 'sg-cat-link on' : 'sg-cat-link'}
-            onClick={() => jumpToCategory('all')}
-          >
-            ALL MENU
-          </button>
+        <div className="sg-cat-inner" role="tablist" ref={stripRef}>
           {categories.map((c) => (
             <button
               key={c._id}
