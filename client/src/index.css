@@ -2563,14 +2563,20 @@ body {
   scroll-margin-top: 76px;
 }
 
+html,
+body {
+  cursor: url('/cursor-cookie.png?v=2') 8 0, auto;
+}
+
 a,
 button,
 select,
+label,
 .sg-dish-card,
 .order-summary-card,
 .icon-btn,
 .option-pill {
-  cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'><text y='24' font-size='24'>🍔</text></svg>") 16 16, pointer;
+  cursor: url('/cursor-cookie.png?v=2') 8 0, pointer;
 }
 
 /* Opening Splash Reveal & Smooth Entrance Animations */
