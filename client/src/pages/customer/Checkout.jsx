@@ -22,7 +22,10 @@ export default function Checkout() {
   const nav = useNavigate();
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
-  useEffect(() => { api('/settings').then(setSettings).catch(() => {}); }, []);
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    api('/settings').then(setSettings).catch(() => {});
+  }, []);
 
   const fee = form.orderType === 'delivery' && settings ? settings.deliveryFee || 0 : 0;
   const cashTax = settings?.tax?.cash || 0;
@@ -75,41 +78,58 @@ export default function Checkout() {
       </div>
     );
 
-  if (items.length === 0) return <p className="muted">Your cart is empty.</p>;
+  if (items.length === 0) {
+    return (
+      <div>
+        <button type="button" className="btn-outline" style={{ marginBottom: 14 }} onClick={() => nav('/')}>
+          &larr; Back to Menu
+        </button>
+        <p className="muted">Your cart is empty.</p>
+      </div>
+    );
+  }
 
   return (
-    <div className="two">
+    <div>
+      <button type="button" className="btn-outline" style={{ marginBottom: 14 }} onClick={() => nav('/')}>
+        &larr; Back to Menu
+      </button>
+      <div className="two">
       <div className="panel">
         <h2>Your cart</h2>
-        {items.map((i) => {
-          const k = i.key || i._id;
-          return (
-            <div className="row line" key={k}>
-              <span>
-                <strong>{i.name}</strong>
-                {i.portion && <span className="badge" style={{ marginLeft: 6 }}>{i.portion}</span>}
-                {i.addons?.length > 0 && (
-                  <div className="muted" style={{ fontSize: '0.82rem' }}>+ {i.addons.join(', ')}</div>
-                )}
-              </span>
-              <span>
-                <button className="sm" onClick={() => setQty(k, i.quantity - 1)}>-</button>
-                {' '}{i.quantity}{' '}
-                <button className="sm" onClick={() => setQty(k, i.quantity + 1)}>+</button>
-              </span>
-              <span>Rs. {i.price * i.quantity}</span>
-              <button className="sm danger" onClick={() => remove(k)}>x</button>
-            </div>
-          );
-        })}
-        <div style={{ marginTop: 14, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+        <div className="checkout-cart-list">
+          {items.map((i) => {
+            const k = i.key || i._id;
+            return (
+              <div className="checkout-cart-item" key={k}>
+                <div className="checkout-item-info">
+                  <div className="checkout-item-title">
+                    <strong>{i.name}</strong>
+                    {i.portion && <span className="badge">{i.portion}</span>}
+                  </div>
+                  {i.addons?.length > 0 && (
+                    <div className="muted checkout-item-addons">+ {i.addons.join(', ')}</div>
+                  )}
+                </div>
+                <div className="checkout-item-qty">
+                  <button type="button" className="sm" aria-label={`Decrease ${i.name}`} onClick={() => setQty(k, i.quantity - 1)}>-</button>
+                  <span className="checkout-qty-val">{i.quantity}</span>
+                  <button type="button" className="sm" aria-label={`Increase ${i.name}`} onClick={() => setQty(k, i.quantity + 1)}>+</button>
+                </div>
+                <div className="checkout-item-price">Rs. {i.price * i.quantity}</div>
+                <button type="button" className="sm danger checkout-item-remove" aria-label={`Remove ${i.name}`} onClick={() => remove(k)}>&times;</button>
+              </div>
+            );
+          })}
+        </div>
+        <div className="checkout-totals">
           <div className="row"><span>Subtotal</span><span>Rs. {subtotal}</span></div>
           {fee > 0 && <div className="row"><span>Delivery fee</span><span>Rs. {fee}</span></div>}
           <div className="row">
             <span>Tax ({form.paymentMethod.toUpperCase()} — {taxRate}%)</span>
             <span>Rs. {taxAmount}</span>
           </div>
-          <div className="row" style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+          <div className="row checkout-grand-total">
             <h3 style={{ margin: 0 }}>Total</h3>
             <h3 style={{ margin: 0, color: 'var(--terracotta)' }}>Rs. {grandTotal}</h3>
           </div>
@@ -156,6 +176,7 @@ export default function Checkout() {
           {busy ? 'Placing...' : `Place order — Rs. ${grandTotal}`}
         </button>
       </form>
+      </div>
     </div>
   );
 }

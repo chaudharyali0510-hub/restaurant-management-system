@@ -6,6 +6,35 @@ import { useAuth } from '../../context/AuthContext';
 import { SearchIcon } from '../../components/Icons';
 import CustomizeModal from '../../components/CustomizeModal';
 
+const HOME_VIEW_KEY = 'bazm_home_view_state';
+let cachedCategories = [];
+let cachedMenu = [];
+
+function readSavedHomeView() {
+  try {
+    const raw = sessionStorage.getItem(HOME_VIEW_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveHomeView(state) {
+  try {
+    sessionStorage.setItem(HOME_VIEW_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearSavedHomeView() {
+  try {
+    sessionStorage.removeItem(HOME_VIEW_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const HERO_SLIDES = [
   'Gemini_Generated_Image_xxmvahxxmvahxxmv.png',
   'Gemini_Generated_Image_xxmvahxxmvahxxmv (1).png',
@@ -16,10 +45,11 @@ const HERO_SLIDES = [
 ].map((name) => `${import.meta.env.BASE_URL.replace(/\/$/, '')}/${encodeURIComponent(name)}`);
 
 export default function Home() {
-  const [categories, setCategories] = useState([]);
-  const [menu, setMenu] = useState([]);
-  const [active, setActive] = useState('');
-  const [query, setQuery] = useState('');
+  const savedViewRef = useRef(readSavedHomeView());
+  const [categories, setCategories] = useState(() => cachedCategories);
+  const [menu, setMenu] = useState(() => cachedMenu);
+  const [active, setActive] = useState(() => savedViewRef.current?.active || cachedCategories[0]?._id || '');
+  const [query, setQuery] = useState(() => savedViewRef.current?.query || '');
   const [customizing, setCustomizing] = useState(null);
   const [slide, setSlide] = useState(0);
   const [error, setError] = useState('');
@@ -28,10 +58,19 @@ export default function Home() {
   const sectionsRef = useRef([]);
   const jumpLockRef = useRef(false);
   const jumpCleanupRef = useRef(null);
+  const restoredScrollRef = useRef(false);
   const { items: cartItems, add, count, subtotal } = useCart();
   const { token, user } = useAuth();
   const nav = useNavigate();
   const isStaff = Boolean(user && user.role !== 'customer');
+
+  const rememberPosition = () => {
+    saveHomeView({
+      scrollY: window.scrollY,
+      active,
+      query,
+    });
+  };
 
   useEffect(() => {
     const t = setInterval(() => setSlide((s) => (s + 1) % HERO_SLIDES.length), 4500);
@@ -41,12 +80,37 @@ export default function Home() {
   useEffect(() => {
     Promise.all([api('/categories'), api('/menu')])
       .then(([c, m]) => {
+        cachedCategories = c;
+        cachedMenu = m;
         setCategories(c);
         setMenu(m);
         if (c.length > 0) setActive((prev) => prev || c[0]._id);
       })
       .catch((e) => setError(e.message));
   }, []);
+
+  // Restore scroll position when returning from bag/checkout once menu sections are rendered
+  useEffect(() => {
+    if (restoredScrollRef.current) return;
+    const saved = savedViewRef.current;
+    if (!saved || typeof saved.scrollY !== 'number') return;
+    if (categories.length === 0 || menu.length === 0) return;
+
+    restoredScrollRef.current = true;
+    clearSavedHomeView();
+    savedViewRef.current = null;
+
+    const targetY = saved.scrollY;
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: targetY, behavior: 'instant' });
+      // Second pass in case images/layout settle slightly after first frame
+      setTimeout(() => {
+        if (Math.abs(window.scrollY - targetY) > 40) {
+          window.scrollTo({ top: targetY, behavior: 'instant' });
+        }
+      }, 120);
+    });
+  }, [categories.length, menu.length]);
 
   const q = query.trim().toLowerCase();
   const matches = (item) =>
@@ -290,7 +354,7 @@ export default function Home() {
       {!error && filtered.length === 0 && <p className="muted" style={{ textAlign: 'center', padding: '32px 0' }}>No matching dishes found.</p>}
 
       {token && !isStaff && count > 0 && (
-        <Link to="/checkout" className="floating-cart">
+        <Link to="/checkout" className="floating-cart" onClick={rememberPosition}>
           <span className="fc-badge">{count}</span>
           <span>View your bag</span>
           <strong>Rs. {subtotal}</strong>
