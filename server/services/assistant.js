@@ -6,6 +6,7 @@
 const reports = require('./reports');
 
 const rs = (n) => `Rs. ${Math.round(n)}`;
+const fmtTag = (t) => String(t || '').replace(/_/g, ' ');
 
 function rangeFor(q) {
   const now = new Date();
@@ -22,6 +23,40 @@ async function answer(question) {
   const q = String(question || '').toLowerCase();
   const { label, range } = rangeFor(q);
 
+  if (/feedback|review|rating|complaint|complain|satisf|sentiment|customer.*say|quality|ambience|service/.test(q)) {
+    const fb = await reports.feedbackSummary(range);
+    if (!fb.count) {
+      return {
+        intent: 'feedback',
+        text: `No dine-in customer feedback has been submitted for ${label}. Share the order QR code on bills or in Orders to start collecting reviews.`,
+        data: fb,
+        proposedActions: [],
+      };
+    }
+    const subParts = [
+      fb.averageFood !== null ? `Food ${fb.averageFood}/5` : null,
+      fb.averageService !== null ? `Service ${fb.averageService}/5` : null,
+      fb.averageAmbience !== null ? `Ambience ${fb.averageAmbience}/5` : null,
+    ].filter(Boolean);
+    const parts = [
+      `Dine-in feedback for ${label}: ${fb.count} review(s), average ${fb.averageOverall}/5${subParts.length ? ` (${subParts.join(', ')})` : ''}.`,
+    ];
+    if (fb.topPositiveTags.length) {
+      parts.push(`Top praise: ${fb.topPositiveTags.slice(0, 3).map((t) => `${fmtTag(t.tag)} (${t.count})`).join(', ')}.`);
+    }
+    if (fb.topNegativeTags.length) {
+      parts.push(`Top complaints: ${fb.topNegativeTags.slice(0, 3).map((t) => `${fmtTag(t.tag)} (${t.count})`).join(', ')}.`);
+    }
+    if (fb.flaggedDishes.length) {
+      parts.push(`Dishes receiving negative votes: ${fb.flaggedDishes.slice(0, 3).map((d) => `${d.name} (${d.down} down / ${d.total})`).join(', ')}.`);
+    }
+    return {
+      intent: 'feedback',
+      text: parts.join(' '),
+      data: fb,
+      proposedActions: [],
+    };
+  }
   if (/low stock|running out|reorder|restock|inventory|stock/.test(q)) {
     const low = await reports.lowStock();
     if (!low.length) return { intent: 'low_stock', text: 'No ingredients are at or below their reorder threshold.', data: [], proposedActions: [] };
@@ -49,7 +84,7 @@ async function answer(question) {
     const s = await reports.salesSummary(range);
     return { intent: 'sales', text: `Sales for ${label}: ${s.orders} orders, revenue ${rs(s.revenue)} (paid ${rs(s.paidRevenue)}), average order ${rs(s.averageOrder)}.`, data: { orders: s.orders, revenue: s.revenue, paidRevenue: s.paidRevenue, averageOrder: s.averageOrder }, proposedActions: [] };
   }
-  return { intent: 'unknown', text: 'I can answer: sales/revenue (today, yesterday, this week, this month), best sellers, weakest items, order sources, and low stock.', data: null, proposedActions: [] };
+  return { intent: 'unknown', text: 'I can answer: sales/revenue (today, yesterday, this week, this month), best sellers, weakest items, order sources, low stock, and dine-in customer feedback/complaints.', data: null, proposedActions: [] };
 }
 
 module.exports = { answer };

@@ -15,5 +15,6 @@ const wrap = (fn) => async (req, res, next) => {
 router.get('/sales', wrap(r.salesSummary));
 router.get('/orders', wrap(r.ordersBreakdown));
 router.get('/items', wrap((range) => r.itemPerformance(range)));
+router.get('/feedback', wrap(r.feedbackSummary));
 
 module.exports = router;

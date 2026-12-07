@@ -443,6 +443,49 @@ const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/rms-smoke
   });
   ok('F-05: global JSON limit blocks > 100kb on non-upload routes (413)', bigBody.status === 413);
 
+  // ---- Order-linked Dine-in QR Feedback + AI Advisor ----
+  const fbTable = (await call('POST', '/tables', { number: 99, seats: 4 }, admin)).body;
+  const fbOrderRes = await call('POST', '/orders/pos', {
+    orderType: 'dine-in',
+    table: fbTable._id,
+    items: [{ menuItem: karahi._id, quantity: 1 }],
+  }, posToken);
+  const fbOrder = fbOrderRes.body;
+  ok('dine-in POS order gets feedbackToken automatically', fbOrderRes.status === 201 && Boolean(fbOrder.feedbackToken));
+
+  r = await call('GET', `/orders/${fbOrder._id}/bill`, null, posToken);
+  ok('dine-in bill includes feedback QR data URL', r.status === 200 && r.body.feedback && r.body.feedback.qrDataUrl.startsWith('data:image/png;base64,'));
+
+  r = await call('GET', `/orders/${fbOrder._id}/feedback-qr`, null, posToken);
+  ok('staff can fetch on-screen feedback QR for dine-in order', r.status === 200 && r.body.url.includes(fbOrder.feedbackToken) && r.body.submitted === false);
+
+  r = await call('GET', `/feedback/token/${fbOrder.feedbackToken}`);
+  ok('public feedback token returns open order summary without auth', r.status === 200 && r.body.status === 'open' && r.body.reference === fbOrder.reference && r.body.items.length === 1);
+
+  r = await call('POST', `/feedback/token/${fbOrder.feedbackToken}`, {
+    overallRating: 2,
+    ratings: { food: 4, service: 2, ambience: 4 },
+    tags: ['great_taste', 'slow_service'],
+    itemRatings: [{ menuItem: karahi._id, sentiment: 'up' }],
+    comment: 'Karahi tasted great but took 35 minutes to arrive.',
+  });
+  ok('public customer submits dine-in feedback (201)', r.status === 201 && Boolean(r.body.feedbackId));
+
+  r = await call('POST', `/feedback/token/${fbOrder.feedbackToken}`, { overallRating: 5 });
+  ok('duplicate feedback submission rejected (409)', r.status === 409);
+
+  r = await call('GET', `/feedback/token/${fbOrder.feedbackToken}`);
+  ok('re-opening submitted feedback link shows status=submitted', r.status === 200 && r.body.status === 'submitted');
+
+  r = await call('GET', '/feedback', null, admin);
+  ok('manager/admin lists feedback with summary metrics', r.status === 200 && r.body.reviews.length === 1 && r.body.summary.count === 1 && r.body.summary.averageOverall === 2);
+
+  r = await call('GET', '/reports/feedback', null, admin);
+  ok('reports/feedback returns aggregated tags and dish sentiment', r.status === 200 && r.body.topNegativeTags[0].tag === 'slow_service' && r.body.topDishes[0].name === karahi.name);
+
+  r = await call('POST', '/ai/ask', { question: 'How is customer feedback this month?' }, admin);
+  ok('AI advisor answers customer feedback query from live DB', r.status === 200 && r.body.intent === 'feedback' && r.body.text.includes('2/5') && r.body.text.includes('slow service'));
+
   console.log(`\nAll ${n} checks passed`);
   server.close();
   await mongoose.connection.dropDatabase();

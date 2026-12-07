@@ -5,7 +5,7 @@ import { api } from '../../services/api';
 import {
   CartIcon, PosIcon, TablesIcon, KitchenIcon, RidersIcon,
   MenuDishIcon, InventoryIcon, UsersIcon, ReportsIcon, AiIcon,
-  SettingsIcon, BellIcon, LogoutIcon, HamburgerIcon,
+  SettingsIcon, BellIcon, LogoutIcon, HamburgerIcon, StarIcon,
 } from '../../components/Icons';
 import OrdersPanel from './OrdersPanel';
 import MenuPanel from './MenuPanel';
@@ -16,6 +16,7 @@ import InventoryPanel from './InventoryPanel';
 import CustomersPanel from './CustomersPanel';
 import StaffPanel from './StaffPanel';
 import ReportsPanel from './ReportsPanel';
+import FeedbackPanel from './FeedbackPanel';
 import AiPanel from './AiPanel';
 import RidersPanel from './RidersPanel';
 import RiderPanel from './RiderPanel';
@@ -33,6 +34,7 @@ const NAV_META = {
   Customers: { icon: <UsersIcon />, group: 2, title: 'Customers', subtitle: 'Customer directory, order counts, and purchase history' },
   Staff: { icon: <UsersIcon />, group: 2, title: 'Staff & Approvals', subtitle: 'Manage team roles and manager approval requests' },
   Reports: { icon: <ReportsIcon />, group: 3, title: 'Reports & Analytics', subtitle: 'Sales summaries, item performance, and CSV/PDF exports' },
+  Feedback: { icon: <StarIcon />, group: 3, title: 'Dine-in Feedback', subtitle: 'Customer QR reviews, dish sentiment, and service insights' },
   AI: { icon: <AiIcon />, group: 3, title: 'AI Assistant', subtitle: 'Ask business questions grounded in live restaurant records' },
   Settings: { icon: <SettingsIcon />, group: 3, title: 'Restaurant Settings', subtitle: 'Configure Cash/Card tax rates, hours, and restaurant profile' },
 };
@@ -57,7 +59,7 @@ export default function Dashboard() {
     if (['admin', 'manager', 'kitchen'].includes(role)) tabs.push('Kitchen');
     if (['admin', 'manager'].includes(role)) tabs.push('Riders', 'Menu', 'Inventory');
     if (['admin', 'manager', 'cashier'].includes(role)) tabs.push('Customers');
-    if (['admin', 'manager'].includes(role)) tabs.push('Staff', 'Reports', 'AI');
+    if (['admin', 'manager'].includes(role)) tabs.push('Staff', 'Reports', 'Feedback', 'AI');
     if (role === 'admin') tabs.push('Settings');
   }
 
@@ -217,6 +219,7 @@ export default function Dashboard() {
           {tab === 'Menu' && <MenuPanel />}
           {tab === 'Inventory' && <InventoryPanel onChange={refreshBadges} />}
           {tab === 'Reports' && <ReportsPanel />}
+          {tab === 'Feedback' && <FeedbackPanel />}
           {tab === 'AI' && <AiPanel />}
           {tab === 'Customers' && <CustomersPanel />}
           {tab === 'Staff' && <StaffPanel onChange={refreshBadges} />}

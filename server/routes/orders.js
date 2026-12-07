@@ -1,5 +1,6 @@
 const router = require('express').Router();
 const crypto = require('crypto');
+const QRCode = require('qrcode');
 const { make: makeLimiter, trackLimiter } = require('../middleware/rateLimiters');
 const Order = require('../models/Order');
 const MenuItem = require('../models/MenuItem');
@@ -18,6 +19,42 @@ const makeReference = () => {
   const d = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   return `RMS-${d}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 };
+
+const FEEDBACK_TTL_MS = 48 * 60 * 60 * 1000; // 48 hours
+
+const makeFeedbackToken = () => crypto.randomBytes(16).toString('hex');
+
+const getClientBaseUrl = (req) => {
+  const configured = (process.env.CLIENT_URL || '')
+    .split(',')
+    .map((s) => s.trim())
+    .find(Boolean);
+  const base = configured || req?.headers?.origin || 'http://localhost:3000';
+  return base.replace(/\/+$/, '');
+};
+
+async function ensureFeedbackToken(order) {
+  if (order.orderType !== 'dine-in') return null;
+  if (!order.feedbackToken) {
+    order.feedbackToken = makeFeedbackToken();
+    order.feedbackExpiresAt = new Date(Date.now() + FEEDBACK_TTL_MS);
+    await order.save();
+  }
+  return order.feedbackToken;
+}
+
+async function buildFeedbackQr(order, req) {
+  if (order.orderType !== 'dine-in' || order.status === 'cancelled') return null;
+  await ensureFeedbackToken(order);
+  const url = `${getClientBaseUrl(req)}/feedback/${order.feedbackToken}`;
+  const qrDataUrl = await QRCode.toDataURL(url, { width: 220, margin: 1 });
+  return {
+    url,
+    qrDataUrl,
+    expiresAt: order.feedbackExpiresAt,
+    submitted: Boolean(order.feedbackSubmitted),
+  };
+}
 
 // Authenticated customer places a website order. Prices/availability are validated on the server.
 router.post('/', protect, placeLimiter, async (req, res, next) => {
@@ -187,6 +224,10 @@ router.post('/pos', staff, async (req, res, next) => {
       total: subtotal,
       status: 'confirmed',
       createdBy: req.user._id,
+      ...(orderType === 'dine-in' && {
+        feedbackToken: makeFeedbackToken(),
+        feedbackExpiresAt: new Date(Date.now() + FEEDBACK_TTL_MS),
+      }),
     });
     if (table) {
       table.status = 'occupied';
@@ -229,6 +270,7 @@ router.get('/:id/bill', staff, async (req, res, next) => {
     if (!o) throw new HttpError(404, 'Order not found');
     if (req.user.role === 'waiter' && o.source === 'website') throw new HttpError(403, 'Waiters cannot access website orders');
     const settings = await Settings.get();
+    const feedback = await buildFeedbackQr(o, req);
     res.json({
       restaurant: { name: settings.name, address: settings.address, phone: settings.phone },
       reference: o.reference,
@@ -246,6 +288,26 @@ router.get('/:id/bill', staff, async (req, res, next) => {
       taxAmount: o.taxAmount || 0,
       total: o.total,
       payment: o.payment,
+      feedback,
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Staff: generate or retrieve on-screen feedback QR for a dine-in order.
+router.get('/:id/feedback-qr', staff, async (req, res, next) => {
+  try {
+    const o = await Order.findById(req.params.id).populate('table', 'number');
+    if (!o) throw new HttpError(404, 'Order not found');
+    if (req.user.role === 'waiter' && o.source === 'website') throw new HttpError(403, 'Waiters cannot access website orders');
+    if (o.orderType !== 'dine-in') throw new HttpError(400, 'Feedback QR codes are only available for dine-in orders');
+    if (o.status === 'cancelled') throw new HttpError(409, 'Cancelled orders cannot collect feedback');
+    const feedback = await buildFeedbackQr(o, req);
+    res.json({
+      reference: o.reference,
+      tableNumber: o.table?.number || null,
+      ...feedback,
     });
   } catch (e) {
     next(e);

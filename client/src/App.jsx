@@ -8,6 +8,7 @@ import { TrackIcon, CartIcon, LoginIcon, LogoutIcon, StaffIcon } from './compone
 import Home from './pages/customer/Home';
 import Checkout from './pages/customer/Checkout';
 import Track from './pages/customer/Track';
+import Feedback from './pages/customer/Feedback';
 import Login from './pages/Login';
 import Dashboard from './pages/admin/Dashboard';
 
@@ -49,13 +50,14 @@ export default function App() {
   const location = useLocation();
   const isStaff = Boolean(user && user.role !== 'customer');
   const isStaffPage = location.pathname.startsWith('/staff');
+  const isFeedbackPage = location.pathname.startsWith('/feedback');
 
   useEffect(() => {
-    if (isStaffPage) { setIntroState('done'); return; }
+    if (isStaffPage || isFeedbackPage) { setIntroState('done'); return; }
     const t1 = setTimeout(() => setIntroState('exit'), 900);
     const t2 = setTimeout(() => setIntroState('done'), 1650);
     return () => { clearTimeout(t1); clearTimeout(t2); };
-  }, [isStaffPage]);
+  }, [isStaffPage, isFeedbackPage]);
 
   useEffect(() => {
     if (!isStaffPage) api('/settings').then(setSettings).catch(() => {});
@@ -149,6 +151,7 @@ export default function App() {
           <Route path="/checkout" element={<CustomerProtected><Checkout /></CustomerProtected>} />
           <Route path="/track" element={<Track />} />
           <Route path="/track/:reference" element={<Track />} />
+          <Route path="/feedback/:token" element={<Feedback />} />
           <Route path="/staff" element={<StaffProtected><Dashboard /></StaffProtected>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

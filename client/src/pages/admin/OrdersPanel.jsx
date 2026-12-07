@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
-import { ReceiptIcon, SearchIcon, CartIcon, PlayIcon, CheckCircleIcon, XCircleIcon } from '../../components/Icons';
+import { ReceiptIcon, SearchIcon, CartIcon, PlayIcon, CheckCircleIcon, XCircleIcon, QrIcon } from '../../components/Icons';
 
 const FILTERS = [
   { key: 'all', label: 'All' },
@@ -20,6 +20,8 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState('latest');
   const [tax, setTax] = useState({ cash: 0, card: 0 });
+  const [qrModal, setQrModal] = useState(null);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
   const canPay = ['admin', 'manager', 'cashier'].includes(user.role);
   const canManageStatus = ['admin', 'manager', 'cashier'].includes(user.role);
@@ -132,14 +134,43 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
   const showBill = async (id) => {
     try {
       const b = await api(`/orders/${id}/bill`, { token });
-      const w = window.open('', '_blank', 'width=380,height=600');
+      const w = window.open('', '_blank', 'width=380,height=720');
       const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
       const feeLine = b.deliveryFee > 0 ? `Delivery: Rs. ${b.deliveryFee}\n` : '';
       const taxLine = b.taxAmount > 0 ? `Tax (${b.taxRate}%): Rs. ${b.taxAmount}\n` : '';
-      w.document.write(`<pre style="font-family:monospace">${esc(b.restaurant.name)}\n${esc(b.restaurant.address || '')}\n${esc(b.restaurant.phone || '')}\n--------------------------------\nOrder: ${esc(b.reference)}\n${new Date(b.date).toLocaleString()}\n${esc(b.orderType)}\n--------------------------------\n${b.lines.map((l) => `${l.quantity} x ${esc(l.name)}  @${l.price} = ${l.amount}`).join('\n')}\n--------------------------------\nSubtotal: Rs. ${b.subtotal}\n${feeLine}${taxLine}TOTAL: Rs. ${b.total}\nPayment: ${esc(b.payment.method)} (${esc(b.payment.status)})</pre>`);
+      const qrBlock = b.feedback?.qrDataUrl
+        ? `<div style="text-align:center;margin-top:14px;padding-top:12px;border-top:1px dashed #666;font-family:monospace">
+            <div style="font-size:12px;font-weight:bold;margin-bottom:6px">Enjoyed your meal?</div>
+            <img src="${b.feedback.qrDataUrl}" alt="Feedback QR" style="width:150px;height:150px" />
+            <div style="font-size:11px;margin-top:4px">Scan to share your feedback</div>
+          </div>`
+        : '';
+      w.document.write(`<pre style="font-family:monospace">${esc(b.restaurant.name)}\n${esc(b.restaurant.address || '')}\n${esc(b.restaurant.phone || '')}\n--------------------------------\nOrder: ${esc(b.reference)}\n${new Date(b.date).toLocaleString()}\n${esc(b.orderType)}\n--------------------------------\n${b.lines.map((l) => `${l.quantity} x ${esc(l.name)}  @${l.price} = ${l.amount}`).join('\n')}\n--------------------------------\nSubtotal: Rs. ${b.subtotal}\n${feeLine}${taxLine}TOTAL: Rs. ${b.total}\nPayment: ${esc(b.payment.method)} (${esc(b.payment.status)})</pre>${qrBlock}`);
       w.document.close();
       w.print();
     } catch (e) { setError(e.message); }
+  };
+
+  const showFeedbackQr = async (id) => {
+    setError('');
+    setCopied(false);
+    try {
+      const data = await api(`/orders/${id}/feedback-qr`, { token });
+      setQrModal(data);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
+  const copyFeedbackLink = async () => {
+    if (!qrModal?.url) return;
+    try {
+      await navigator.clipboard.writeText(qrModal.url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError('Could not copy link');
+    }
   };
 
   const isPaid = Boolean(selected && selected.payment?.status === 'paid' && ['cash', 'card'].includes(selected.payment?.method));
@@ -162,6 +193,17 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
             >
               <ReceiptIcon />
             </button>
+            {selected.orderType === 'dine-in' && selected.status !== 'cancelled' && (
+              <button
+                type="button"
+                className="detail-bar-btn"
+                title="Show Dine-in Feedback QR"
+                aria-label="Show Dine-in Feedback QR"
+                onClick={() => showFeedbackQr(selected._id)}
+              >
+                <QrIcon />
+              </button>
+            )}
             {isModal && (
               <button
                 type="button"
@@ -271,6 +313,12 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
             <button type="button" className="btn-outline" onClick={() => showBill(selected._id)}>
               <ReceiptIcon /> Print Bill
             </button>
+
+            {selected.orderType === 'dine-in' && selected.status !== 'cancelled' && (
+              <button type="button" className="btn-outline" onClick={() => showFeedbackQr(selected._id)}>
+                <QrIcon /> {selected.feedbackSubmitted ? 'QR (Reviewed)' : 'Feedback QR'}
+              </button>
+            )}
 
             {canManageStatus && selected.status === 'pending' && (
               <button
@@ -465,6 +513,47 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
           <div className="modal-box orders-detail-card" style={{ padding: 0, overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ maxHeight: '88vh', overflowY: 'auto' }}>
               {renderDetailContent(true)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {qrModal && (
+        <div className="modal-backdrop" onClick={() => setQrModal(null)}>
+          <div className="modal-box" style={{ maxWidth: 380, textAlign: 'center', padding: 24 }} onClick={(e) => e.stopPropagation()}>
+            <div className="row" style={{ marginBottom: 12 }}>
+              <strong>Dine-in Feedback QR</strong>
+              <button type="button" className="detail-bar-btn detail-bar-close" aria-label="Close QR modal" onClick={() => setQrModal(null)}>
+                &times;
+              </button>
+            </div>
+            <p className="muted" style={{ margin: '0 0 12px', fontSize: '0.88rem' }}>
+              Order <strong>{qrModal.reference}</strong>
+              {qrModal.tableNumber ? ` · Table ${qrModal.tableNumber}` : ''}
+            </p>
+            <img
+              src={qrModal.qrDataUrl}
+              alt={`Feedback QR for ${qrModal.reference}`}
+              style={{ width: 220, height: 220, borderRadius: 10, border: '1px solid #eee', padding: 8, background: '#fff' }}
+            />
+            <p className="muted" style={{ fontSize: '0.82rem', margin: '10px 0 14px' }}>
+              {qrModal.submitted
+                ? '✓ Customer has already submitted feedback for this order.'
+                : 'Have the customer scan this QR code to rate their dine-in experience.'}
+            </p>
+            <div className="row" style={{ justifyContent: 'center', gap: 8 }}>
+              <button type="button" className="btn-outline" onClick={copyFeedbackLink}>
+                {copied ? '✓ Copied Link' : 'Copy Link'}
+              </button>
+              <a
+                href={qrModal.url}
+                target="_blank"
+                rel="noreferrer"
+                className="btn-outline"
+                style={{ textDecoration: 'none' }}
+              >
+                Open Form
+              </a>
             </div>
           </div>
         </div>

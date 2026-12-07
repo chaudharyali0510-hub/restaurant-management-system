@@ -40,6 +40,9 @@ const orderSchema = new mongoose.Schema(
       method: { type: String, enum: ['cash', 'card', 'unpaid'], default: 'unpaid' },
       status: { type: String, enum: ['unpaid', 'paid'], default: 'unpaid' },
     },
+    feedbackToken: { type: String, unique: true, sparse: true, index: true },
+    feedbackExpiresAt: { type: Date },
+    feedbackSubmitted: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

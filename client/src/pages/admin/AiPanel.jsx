@@ -8,6 +8,7 @@ const PROMPTS = [
   'Which items are weakest this month?',
   'Compare order sources this week',
   'Which ingredients are low stock?',
+  'How is dine-in customer feedback this month?',
 ];
 
 export default function AiPanel() {
@@ -47,7 +48,7 @@ export default function AiPanel() {
       </div>
       <form className="panel row" onSubmit={(e) => { e.preventDefault(); ask(); }}>
         <input
-          placeholder="Ask about sales, best sellers, weak items, order sources, or low stock..."
+          placeholder="Ask about sales, best sellers, weak items, order sources, low stock, or customer feedback..."
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           style={{ flex: 1 }}
