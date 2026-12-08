@@ -19,6 +19,7 @@ export default function SettingsPanel() {
           address: s.address || '',
           openingHours: s.openingHours || '',
           deliveryFee: s.deliveryFee ?? 0,
+          deliveryAreas: s.deliveryAreas || '',
           services: { pickup: s.services?.pickup !== false, delivery: s.services?.delivery !== false },
           tax: { cash: s.tax?.cash ?? 0, card: s.tax?.card ?? 0 },
         })
@@ -94,6 +95,7 @@ export default function SettingsPanel() {
           <label>Address<input value={form.address} onChange={set('address')} /></label>
           <label>Opening Hours<input value={form.openingHours} onChange={set('openingHours')} /></label>
           <label>Delivery Fee (Rs.)<input type="number" min="0" value={form.deliveryFee} onChange={set('deliveryFee')} /></label>
+          <label>Delivery Areas <span className="muted">(comma separated — used by the customer chatbot)</span><input maxLength={1000} placeholder="e.g. DHA, Gulberg, Model Town" value={form.deliveryAreas} onChange={set('deliveryAreas')} /></label>
         </div>
         <div className="row" style={{ justifyContent: 'flex-start', gap: 24, marginTop: 8 }}>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, margin: 0 }}>

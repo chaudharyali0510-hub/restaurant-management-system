@@ -15,7 +15,7 @@ router.get('/', publicReadLimiter, async (req, res, next) => {
 router.put('/', protect, authorize(), async (req, res, next) => {
   try {
     const s = await Settings.get();
-    ['name', 'tagline', 'logo', 'phone', 'email', 'address', 'mapUrl', 'openingHours', 'services', 'deliveryFee'].forEach((k) => {
+    ['name', 'tagline', 'logo', 'phone', 'email', 'address', 'mapUrl', 'openingHours', 'services', 'deliveryFee', 'deliveryAreas'].forEach((k) => {
       if (req.body[k] !== undefined) s[k] = req.body[k];
     });
     if (req.body.tax && typeof req.body.tax === 'object') {

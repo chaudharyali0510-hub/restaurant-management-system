@@ -17,6 +17,8 @@ const settingsSchema = new mongoose.Schema(
       delivery: { type: Boolean, default: true },
     },
     deliveryFee: { type: Number, default: 0 },
+    // Free-text list of areas served for delivery (e.g. "DHA, Gulberg, Model Town"). Shown to customers/chatbot.
+    deliveryAreas: { type: String, trim: true, default: '', maxlength: 1000 },
     tax: {
       cash: { type: Number, default: 0, min: 0, max: 100 },
       card: { type: Number, default: 0, min: 0, max: 100 },

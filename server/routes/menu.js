@@ -5,7 +5,7 @@ const { protect, authorize } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
 const { publicReadLimiter } = require('../middleware/rateLimiters');
 
-const FIELDS = ['name', 'description', 'price', 'image', 'category', 'isAvailable', 'ingredients', 'portions', 'addons'];
+const FIELDS = ['name', 'description', 'price', 'calories', 'image', 'category', 'isAvailable', 'ingredients', 'portions', 'addons'];
 const pick = (b) => {
   const data = Object.fromEntries(FIELDS.filter((k) => b[k] !== undefined).map((k) => [k, b[k]]));
   if (Array.isArray(data.portions) && data.portions.length > 0 && (!data.price || Number(data.price) <= 0)) {

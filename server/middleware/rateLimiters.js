@@ -63,4 +63,11 @@ const reportLimiter = make({
   message: 'Too many report requests, try again shortly',
 });
 
-module.exports = { make, globalLimiter, trackLimiter, publicReadLimiter, uploadLimiter, aiLimiter, reportLimiter };
+// Public customer chatbot: each message may call the paid Gemini API, so keep it tight per client IP.
+const chatLimiter = make({
+  windowMs: 60 * 1000,
+  limit: num('RATE_LIMIT_CHAT_PER_MIN', 12),
+  message: 'You are sending messages too quickly. Please wait a moment and try again.',
+});
+
+module.exports = { make, globalLimiter, trackLimiter, publicReadLimiter, uploadLimiter, aiLimiter, reportLimiter, chatLimiter };

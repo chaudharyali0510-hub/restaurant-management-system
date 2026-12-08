@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { api, assetUrl } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 
-const empty = { name: '', description: '', price: '', image: '', category: '', portions: [], addons: [], ingredients: [] };
+const empty = { name: '', description: '', price: '', calories: '', image: '', category: '', portions: [], addons: [], ingredients: [] };
 const emptyCat = { name: '', description: '', image: '', sortOrder: 0 };
 
 export default function MenuPanel() {
@@ -48,7 +48,7 @@ export default function MenuPanel() {
   };
 
   // Portion sizes table helpers
-  const addPortionRow = () => setForm((f) => ({ ...f, portions: [...f.portions, { label: '', price: '' }] }));
+  const addPortionRow = () => setForm((f) => ({ ...f, portions: [...f.portions, { label: '', price: '', calories: '' }] }));
   const updatePortionRow = (idx, field, value) =>
     setForm((f) => ({ ...f, portions: f.portions.map((r, i) => (i === idx ? { ...r, [field]: value } : r)) }));
   const removePortionRow = (idx) => setForm((f) => ({ ...f, portions: f.portions.filter((_, i) => i !== idx) }));
@@ -57,18 +57,18 @@ export default function MenuPanel() {
       setForm((f) => ({
         ...f,
         portions: [
-          { label: '0.5 kg (Half)', price: '' },
-          { label: '1 kg (Full)', price: '' },
-          { label: '2 kg (Family)', price: '' },
+          { label: '0.5 kg (Half)', price: '', calories: '' },
+          { label: '1 kg (Full)', price: '', calories: '' },
+          { label: '2 kg (Family)', price: '', calories: '' },
         ],
       }));
     } else if (preset === 'pizza') {
       setForm((f) => ({
         ...f,
         portions: [
-          { label: 'Small (9")', price: '' },
-          { label: 'Medium (12")', price: '' },
-          { label: 'Large (15")', price: '' },
+          { label: 'Small (9")', price: '', calories: '' },
+          { label: 'Medium (12")', price: '', calories: '' },
+          { label: 'Large (15")', price: '', calories: '' },
         ],
         addons: f.addons.length > 0 ? f.addons : [
           { group: 'Stuffing / Crust', name: 'Cheese Stuffed Crust', price: 300 },
@@ -91,8 +91,21 @@ export default function MenuPanel() {
     setForm((f) => ({ ...f, ingredients: f.ingredients.map((row, i) => (i === idx ? { ...row, [field]: value } : row)) }));
   const removeIngredientRow = (idx) => setForm((f) => ({ ...f, ingredients: f.ingredients.filter((_, i) => i !== idx) }));
 
+  // Optional kcal value: '' (blank) means "not provided" and is stored as null.
+  const parseCalories = (v) => {
+    if (v === '' || v === null || v === undefined) return { ok: true, value: null };
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > 20000) return { ok: false };
+    return { ok: true, value: Math.round(n) };
+  };
+
   const save = (e) => {
     e.preventDefault();
+    const itemCalories = parseCalories(form.calories);
+    if (!itemCalories.ok) {
+      setError('Calories must be a number between 0 and 20000 (or left blank).');
+      return;
+    }
     const cleanedPortions = [];
     for (const row of form.portions) {
       if (!row.label && row.price === '') continue;
@@ -101,7 +114,12 @@ export default function MenuPanel() {
         setError('Each portion row needs a size label and a valid price.');
         return;
       }
-      cleanedPortions.push({ label: row.label.trim(), price: pr });
+      const kcal = parseCalories(row.calories);
+      if (!kcal.ok) {
+        setError(`Calories for portion "${row.label.trim()}" must be a number between 0 and 20000 (or left blank).`);
+        return;
+      }
+      cleanedPortions.push({ label: row.label.trim(), price: pr, calories: kcal.value });
     }
 
     const cleanedAddons = [];
@@ -145,6 +163,7 @@ export default function MenuPanel() {
       const body = {
         ...form,
         price: basePrice,
+        calories: itemCalories.value,
         portions: cleanedPortions,
         addons: cleanedAddons,
         ingredients: cleanedIngredients,
@@ -161,9 +180,10 @@ export default function MenuPanel() {
       name: i.name,
       description: i.description || '',
       price: i.price,
+      calories: i.calories ?? '',
       image: i.image || '',
       category: i.category?._id || '',
-      portions: (i.portions || []).map((p) => ({ label: p.label, price: p.price })),
+      portions: (i.portions || []).map((p) => ({ label: p.label, price: p.price, calories: p.calories ?? '' })),
       addons: (i.addons || []).map((a) => ({ group: a.group || 'Add-ons', name: a.name, price: a.price || 0 })),
       ingredients: (i.ingredients || []).map((row) => ({
         ingredient: row.ingredient?._id || row.ingredient || '',
@@ -301,6 +321,10 @@ export default function MenuPanel() {
           Base Price (Rs.) {form.portions.length > 0 && <span className="muted">(auto-set from smallest portion if blank)</span>}
           <input type="number" min="0" required={form.portions.length === 0} value={form.price} onChange={set('price')} />
         </label>
+        <label>
+          Calories (kcal) <span className="muted">(optional{form.portions.length > 0 ? ' — used when a portion has no value of its own' : ''}; shown to customers by the chatbot)</span>
+          <input type="number" min="0" max="20000" placeholder="e.g. 650" value={form.calories} onChange={set('calories')} />
+        </label>
         <label>Image URL<input value={form.image} onChange={set('image')} /></label>
         <label>Category
           <select required value={form.category} onChange={set('category')}>
@@ -328,6 +352,7 @@ export default function MenuPanel() {
                   <tr>
                     <th>Portion / Size Label</th>
                     <th>Price (Rs.)</th>
+                    <th>Calories (kcal)</th>
                     <th style={{ width: 90 }}>Action</th>
                   </tr>
                 </thead>
@@ -350,6 +375,16 @@ export default function MenuPanel() {
                           placeholder="Price"
                           value={row.price}
                           onChange={(e) => updatePortionRow(idx, 'price', e.target.value)}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          min="0"
+                          max="20000"
+                          placeholder="Optional"
+                          value={row.calories ?? ''}
+                          onChange={(e) => updatePortionRow(idx, 'calories', e.target.value)}
                         />
                       </td>
                       <td>
@@ -504,9 +539,10 @@ export default function MenuPanel() {
             {i.portions?.length > 0
               ? `From Rs. ${Math.min(...i.portions.map((p) => p.price))}`
               : `Rs. ${i.price}`}
+            {i.calories != null && !(i.portions?.length > 0) && <span className="muted"> · {i.calories} kcal</span>}
             {i.portions?.length > 0 && (
               <div className="muted" style={{ fontSize: '0.85rem', marginTop: 4 }}>
-                Sizes: {i.portions.map((p) => `${p.label} (Rs. ${p.price})`).join(', ')}
+                Sizes: {i.portions.map((p) => `${p.label} (Rs. ${p.price}${p.calories != null ? `, ${p.calories} kcal` : ''})`).join(', ')}
               </div>
             )}
             {i.addons?.length > 0 && (

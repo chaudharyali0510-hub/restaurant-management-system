@@ -11,6 +11,7 @@ import Track from './pages/customer/Track';
 import Feedback from './pages/customer/Feedback';
 import Login from './pages/Login';
 import Dashboard from './pages/admin/Dashboard';
+import ChatWidget from './components/ChatWidget';
 
 const PinIcon = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -169,6 +170,7 @@ export default function App() {
           </div>
         </div>
       </footer>
+      {!isStaff && !isFeedbackPage && <ChatWidget />}
     </div>
   );
 }

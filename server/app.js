@@ -67,6 +67,7 @@ app.use('/api/reports', require('./routes/reports'));
 app.use('/api/ai', require('./routes/ai'));
 app.use('/api/riders', require('./routes/riders'));
 app.use('/api/feedback', require('./routes/feedback'));
+app.use('/api/chat', require('./routes/chat'));
 
 app.use(notFound);
 app.use(errorHandler);

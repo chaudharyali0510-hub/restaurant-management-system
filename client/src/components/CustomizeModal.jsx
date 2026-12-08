@@ -65,6 +65,7 @@ export default function CustomizeModal({ item, onClose, onConfirm, actionLabel =
                 >
                   <span>{p.label}</span>
                   <strong>Rs. {p.price}</strong>
+                  {p.calories != null && <small style={{ opacity: 0.75 }}>{p.calories} kcal</small>}
                 </button>
               ))}
             </div>
