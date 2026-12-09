@@ -70,4 +70,11 @@ const chatLimiter = make({
   message: 'You are sending messages too quickly. Please wait a moment and try again.',
 });
 
-module.exports = { make, globalLimiter, trackLimiter, publicReadLimiter, uploadLimiter, aiLimiter, reportLimiter, chatLimiter };
+// Chatwoot Agent Bot webhook: comes from a single Chatwoot host IP for all customers, so allow higher burst.
+const chatwootLimiter = make({
+  windowMs: 60 * 1000,
+  limit: num('RATE_LIMIT_CHATWOOT_PER_MIN', 60),
+  message: 'Too many Chatwoot webhook requests, please slow down.',
+});
+
+module.exports = { make, globalLimiter, trackLimiter, publicReadLimiter, uploadLimiter, aiLimiter, reportLimiter, chatLimiter, chatwootLimiter };
