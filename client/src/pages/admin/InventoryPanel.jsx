@@ -8,6 +8,7 @@ const empty = {
   unit: 'kg',
   quantity: 0,
   reorderThreshold: 5,
+  costPerUnit: '',
   storageLocation: 'Pantry',
   expiryDate: '',
   image: '',
@@ -85,6 +86,7 @@ export default function InventoryPanel({ onChange }) {
       unit: item.unit || 'kg',
       quantity: item.quantity ?? 0,
       reorderThreshold: item.reorderThreshold ?? 0,
+      costPerUnit: item.costPerUnit ?? '',
       storageLocation: item.storageLocation || 'Pantry',
       expiryDate: item.expiryDate ? new Date(item.expiryDate).toISOString().slice(0, 10) : '',
       image: item.image || '',
@@ -100,6 +102,7 @@ export default function InventoryPanel({ onChange }) {
       unit: form.unit.trim() || 'unit',
       quantity: Number(form.quantity),
       reorderThreshold: Number(form.reorderThreshold),
+      costPerUnit: form.costPerUnit === '' || form.costPerUnit === null ? null : Number(form.costPerUnit),
       storageLocation: form.storageLocation.trim() || 'Pantry',
       expiryDate: form.expiryDate || null,
       image: form.image.trim(),
@@ -250,6 +253,9 @@ export default function InventoryPanel({ onChange }) {
                         <strong>{item.name}</strong>
                         <div className="muted" style={{ fontSize: '0.78rem' }}>
                           Reorder at {item.reorderThreshold} {item.unit}
+                          {item.costPerUnit !== null && item.costPerUnit !== undefined && (
+                            <> &middot; Rs. {item.costPerUnit}/{item.unit}</>
+                          )}
                         </div>
                       </td>
                       <td>
@@ -328,12 +334,13 @@ export default function InventoryPanel({ onChange }) {
               </div>
               <div className="two">
                 <label>Reorder Threshold<input type="number" min="0" step="any" required value={form.reorderThreshold} onChange={set('reorderThreshold')} /></label>
-                <label>Storage Location<input value={form.storageLocation} onChange={set('storageLocation')} placeholder="Freezer, Pantry, Chiller" /></label>
+                <label>Cost / unit (Rs., optional)<input type="number" min="0" step="any" value={form.costPerUnit} onChange={set('costPerUnit')} placeholder="e.g. 650" /></label>
               </div>
               <div className="two">
+                <label>Storage Location<input value={form.storageLocation} onChange={set('storageLocation')} placeholder="Freezer, Pantry, Chiller" /></label>
                 <label>Expiry Date (optional)<input type="date" value={form.expiryDate} onChange={set('expiryDate')} /></label>
-                <label>Image URL (optional)<input value={form.image} onChange={set('image')} placeholder="https://..." /></label>
               </div>
+              <label>Image URL (optional)<input value={form.image} onChange={set('image')} placeholder="https://..." /></label>
               <div className="row" style={{ marginTop: 14 }}>
                 <button type="button" className="btn-outline" onClick={() => setModalOpen(false)}>Cancel</button>
                 <button>{editingId ? 'Save Changes' : 'Add Item'}</button>

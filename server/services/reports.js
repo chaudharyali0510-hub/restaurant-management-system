@@ -2,6 +2,9 @@ const Order = require('../models/Order');
 const MenuItem = require('../models/MenuItem');
 const Ingredient = require('../models/Ingredient');
 const Feedback = require('../models/Feedback');
+const Table = require('../models/Table');
+const User = require('../models/User');
+const StaffRequest = require('../models/StaffRequest');
 
 const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
 const endOfDay = (d) => { const x = new Date(d); x.setHours(23, 59, 59, 999); return x; };
@@ -136,4 +139,236 @@ async function feedbackSummary(range) {
   };
 }
 
-module.exports = { resolveRange, startOfDay, endOfDay, salesSummary, ordersBreakdown, itemPerformance, lowStock, feedbackSummary };
+async function menuMargins(range) {
+  const sold = await Order.aggregate([
+    { $match: active(range) },
+    { $unwind: '$items' },
+    {
+      $group: {
+        _id: '$items.name',
+        quantity: { $sum: '$items.quantity' },
+        revenue: { $sum: { $multiply: ['$items.price', '$items.quantity'] } },
+      },
+    },
+  ]);
+  const soldMap = Object.fromEntries(sold.map((s) => [s._id, s]));
+
+  const items = await MenuItem.find()
+    .populate('category', 'name')
+    .populate('ingredients.ingredient', 'name unit quantity costPerUnit expiryDate')
+    .sort('name')
+    .lean();
+
+  const now = new Date();
+  return items.map((m) => {
+    const recipe = m.ingredients || [];
+    let totalCost = 0;
+    let costedCount = 0;
+    let blockedByStock = false;
+    for (const r of recipe) {
+      const ing = r.ingredient;
+      if (!ing) {
+        blockedByStock = true;
+        continue;
+      }
+      if (ing.quantity <= 0 || ing.quantity < r.quantity || (ing.expiryDate && new Date(ing.expiryDate) < now)) {
+        blockedByStock = true;
+      }
+      if (typeof ing.costPerUnit === 'number' && Number.isFinite(ing.costPerUnit) && ing.costPerUnit >= 0) {
+        totalCost += ing.costPerUnit * (r.quantity || 0);
+        costedCount += 1;
+      }
+    }
+    const costCoverage =
+      recipe.length === 0 || costedCount === 0
+        ? 'none'
+        : costedCount === recipe.length
+          ? 'full'
+          : 'partial';
+    const estimatedCost = costCoverage === 'none' ? null : Math.round(totalCost * 100) / 100;
+    const basePrice = m.portions && m.portions.length > 0 ? Math.min(...m.portions.map((p) => p.price)) : m.price;
+    const grossProfit = estimatedCost !== null ? Math.round((basePrice - estimatedCost) * 100) / 100 : null;
+    const marginPercent =
+      estimatedCost !== null && basePrice > 0 ? Math.round(((basePrice - estimatedCost) / basePrice) * 100) : null;
+    const stats = soldMap[m.name] || { quantity: 0, revenue: 0 };
+    return {
+      id: String(m._id),
+      name: m.name,
+      category: m.category?.name || 'Other',
+      price: m.price,
+      basePrice,
+      isAvailable: m.isAvailable !== false,
+      blockedByStock,
+      quantitySold: stats.quantity,
+      revenue: stats.revenue,
+      estimatedCost,
+      grossProfit,
+      marginPercent,
+      costCoverage,
+    };
+  });
+}
+
+async function businessSnapshot(range) {
+  const spanMs = Math.max(86400000, range.to.getTime() - range.from.getTime() + 1);
+  const prevRange = {
+    from: new Date(range.from.getTime() - spanMs),
+    to: new Date(range.from.getTime() - 1),
+  };
+
+  const [sales, prevSales, breakdown, perf, margins, feedback, ingredients, tables, riders, pendingStaff, peakRaw] =
+    await Promise.all([
+      salesSummary(range),
+      salesSummary(prevRange),
+      ordersBreakdown(range),
+      itemPerformance(range, 8),
+      menuMargins(range),
+      feedbackSummary(range),
+      Ingredient.find().sort('name'),
+      Table.find().select('status').lean(),
+      User.find({ role: 'rider', isActive: { $ne: false } }).select('name isAvailable').lean(),
+      StaffRequest.countDocuments({ status: 'pending' }),
+      Order.aggregate([
+        { $match: active(range) },
+        {
+          $group: {
+            _id: { $hour: '$createdAt' },
+            orders: { $sum: 1 },
+            revenue: { $sum: '$total' },
+          },
+        },
+        { $sort: { orders: -1, revenue: -1 } },
+        { $limit: 5 },
+      ]),
+    ]);
+
+  const pct = (curr, prev) => {
+    if (!prev) return curr > 0 ? 100 : 0;
+    return Math.round(((curr - prev) / prev) * 100);
+  };
+
+  const cancelledCount = breakdown.byStatus?.cancelled?.count || 0;
+  const totalWithCancelled = sales.orders + cancelledCount;
+  const cancellationRatePct = totalWithCancelled ? Math.round((cancelledCount / totalWithCancelled) * 100) : 0;
+
+  const now = new Date();
+  const soonCutoff = new Date(now.getTime() + 7 * 86400000);
+  const ingSummary = ingredients.map((i) => {
+    const exp = i.expiryDate ? new Date(i.expiryDate) : null;
+    const expiringSoon = Boolean(exp && exp >= now && exp <= soonCutoff);
+    return {
+      id: String(i._id),
+      name: i.name,
+      unit: i.unit,
+      quantity: i.quantity,
+      reorderThreshold: i.reorderThreshold,
+      costPerUnit: i.costPerUnit ?? null,
+      status: i.status,
+      isExpired: i.isExpired,
+      outOfStock: i.outOfStock,
+      lowStock: i.lowStock,
+      expiringSoon,
+      expiryDate: exp ? exp.toISOString().slice(0, 10) : null,
+    };
+  });
+
+  const activeOrderStatuses = ['pending', 'confirmed', 'preparing', 'ready'];
+  const liveOrders = await Order.aggregate([
+    { $match: { status: { $in: activeOrderStatuses } } },
+    { $group: { _id: '$status', count: { $sum: 1 } } },
+  ]);
+
+  return {
+    range: { from: range.from.toISOString().slice(0, 10), to: range.to.toISOString().slice(0, 10) },
+    sales: {
+      orders: sales.orders,
+      revenue: sales.revenue,
+      paidRevenue: sales.paidRevenue,
+      unpaidRevenue: Math.max(0, sales.revenue - sales.paidRevenue),
+      averageOrder: sales.averageOrder,
+      cancelledOrders: cancelledCount,
+      cancellationRatePct,
+      prevOrders: prevSales.orders,
+      prevRevenue: prevSales.revenue,
+      ordersChangePct: pct(sales.orders, prevSales.orders),
+      revenueChangePct: pct(sales.revenue, prevSales.revenue),
+      byDay: sales.byDay.slice(-14),
+    },
+    peakHoursUtc: peakRaw.map((p) => ({ hour: p._id, orders: p.orders, revenue: p.revenue })),
+    breakdown: {
+      bySource: breakdown.bySource,
+      byType: breakdown.byType,
+      byStatus: breakdown.byStatus,
+    },
+    items: {
+      popular: perf.popular,
+      weak: perf.weak,
+      blockedByStock: margins.filter((m) => m.blockedByStock).map((m) => m.name),
+      unavailable: margins.filter((m) => !m.isAvailable).map((m) => m.name),
+      withMargins: margins.filter((m) => m.marginPercent !== null).sort((a, b) => a.marginPercent - b.marginPercent),
+      costedDishesCount: margins.filter((m) => m.costCoverage !== 'none').length,
+      totalDishesCount: margins.length,
+    },
+    inventory: {
+      total: ingSummary.length,
+      lowStock: ingSummary.filter((i) => i.lowStock && !i.outOfStock),
+      outOfStock: ingSummary.filter((i) => i.outOfStock),
+      expired: ingSummary.filter((i) => i.isExpired),
+      expiringSoon: ingSummary.filter((i) => i.expiringSoon),
+      costedCount: ingSummary.filter((i) => i.costPerUnit !== null).length,
+    },
+    feedback: {
+      count: feedback.count,
+      lowCount: feedback.lowCount,
+      averageOverall: feedback.averageOverall,
+      averageFood: feedback.averageFood,
+      averageService: feedback.averageService,
+      averageAmbience: feedback.averageAmbience,
+      topPositiveTags: feedback.topPositiveTags,
+      topNegativeTags: feedback.topNegativeTags,
+      topDishes: feedback.topDishes,
+      flaggedDishes: feedback.flaggedDishes,
+      recentLowComments: feedback.recentLowComments,
+    },
+    operations: {
+      liveOrdersByStatus: Object.fromEntries(liveOrders.map((x) => [x._id, x.count])),
+      tablesTotal: tables.length,
+      tablesOccupied: tables.filter((t) => t.status === 'occupied').length,
+      ridersTotal: riders.length,
+      ridersAvailable: riders.filter((r) => r.isAvailable !== false).length,
+      pendingStaffRequests: pendingStaff,
+    },
+    catalog: {
+      menuItems: margins.map((m) => ({
+        id: m.id,
+        name: m.name,
+        price: m.price,
+        isAvailable: m.isAvailable,
+        estimatedCost: m.estimatedCost,
+        marginPercent: m.marginPercent,
+      })),
+      ingredients: ingSummary.map((i) => ({
+        id: i.id,
+        name: i.name,
+        unit: i.unit,
+        quantity: i.quantity,
+        reorderThreshold: i.reorderThreshold,
+        costPerUnit: i.costPerUnit,
+        status: i.status,
+      })),
+    },
+  };
+}
+
+module.exports = {
+  resolveRange,
+  startOfDay,
+  endOfDay,
+  salesSummary,
+  ordersBreakdown,
+  itemPerformance,
+  lowStock,
+  feedbackSummary,
+  menuMargins,
+  businessSnapshot,
+};

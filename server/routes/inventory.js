@@ -4,11 +4,15 @@ const { protect, authorize } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
 
 router.use(protect, authorize('manager'));
-const FIELDS = ['name', 'unit', 'quantity', 'reorderThreshold', 'image', 'storageLocation', 'expiryDate'];
+const FIELDS = ['name', 'unit', 'quantity', 'reorderThreshold', 'costPerUnit', 'image', 'storageLocation', 'expiryDate'];
 const pick = (b) => {
   const out = {};
   for (const k of FIELDS) {
-    if (b[k] !== undefined) out[k] = k === 'expiryDate' && !b[k] ? null : b[k];
+    if (b[k] !== undefined) {
+      if (k === 'expiryDate' && !b[k]) out[k] = null;
+      else if (k === 'costPerUnit') out[k] = b[k] === '' || b[k] === null ? null : Number(b[k]);
+      else out[k] = b[k];
+    }
   }
   return out;
 };

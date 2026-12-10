@@ -35,7 +35,7 @@ const NAV_META = {
   Staff: { icon: <UsersIcon />, group: 2, title: 'Staff & Approvals', subtitle: 'Manage team roles and manager approval requests' },
   Reports: { icon: <ReportsIcon />, group: 3, title: 'Reports & Analytics', subtitle: 'Sales summaries, item performance, and CSV/PDF exports' },
   Feedback: { icon: <StarIcon />, group: 3, title: 'Dine-in Feedback', subtitle: 'Customer QR reviews, dish sentiment, and service insights' },
-  AI: { icon: <AiIcon />, group: 3, title: 'AI Assistant', subtitle: 'Ask business questions grounded in live restaurant records' },
+  AI: { icon: <AiIcon />, group: 3, title: 'Business Advisor', subtitle: 'Admin-only Gemini insights, dish margins, and reversible actions' },
   Settings: { icon: <SettingsIcon />, group: 3, title: 'Restaurant Settings', subtitle: 'Configure Cash/Card tax rates, hours, and restaurant profile' },
 };
 
@@ -59,8 +59,8 @@ export default function Dashboard() {
     if (['admin', 'manager', 'kitchen'].includes(role)) tabs.push('Kitchen');
     if (['admin', 'manager'].includes(role)) tabs.push('Riders', 'Menu', 'Inventory');
     if (['admin', 'manager', 'cashier'].includes(role)) tabs.push('Customers');
-    if (['admin', 'manager'].includes(role)) tabs.push('Staff', 'Reports', 'Feedback', 'AI');
-    if (role === 'admin') tabs.push('Settings');
+    if (['admin', 'manager'].includes(role)) tabs.push('Staff', 'Reports', 'Feedback');
+    if (role === 'admin') tabs.push('AI', 'Settings');
   }
 
   const [tab, setTab] = useState(tabs[0]);
@@ -220,7 +220,7 @@ export default function Dashboard() {
           {tab === 'Inventory' && <InventoryPanel onChange={refreshBadges} />}
           {tab === 'Reports' && <ReportsPanel />}
           {tab === 'Feedback' && <FeedbackPanel />}
-          {tab === 'AI' && <AiPanel />}
+          {tab === 'AI' && <AiPanel onNavigateTab={setTab} onDataChanged={refreshBadges} />}
           {tab === 'Customers' && <CustomersPanel />}
           {tab === 'Staff' && <StaffPanel onChange={refreshBadges} />}
           {tab === 'Settings' && <SettingsPanel />}

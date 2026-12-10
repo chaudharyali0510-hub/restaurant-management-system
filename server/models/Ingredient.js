@@ -7,6 +7,7 @@ const ingredientSchema = new mongoose.Schema(
     unit: { type: String, default: 'unit', trim: true },
     quantity: { type: Number, default: 0, min: 0 },
     reorderThreshold: { type: Number, default: 0, min: 0 },
+    costPerUnit: { type: Number, default: null, min: 0 },
     image: { type: String, trim: true, default: '', validate: urlValidator('asset', 'Image URL') },
     storageLocation: { type: String, trim: true, default: 'Pantry' },
     expiryDate: { type: Date, default: null },
