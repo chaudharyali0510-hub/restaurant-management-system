@@ -7,7 +7,7 @@ const MenuItem = require('../models/MenuItem');
 const Settings = require('../models/Settings');
 const Table = require('../models/Table');
 const User = require('../models/User');
-const { upsertCustomer, deductStock } = require('../utils/services');
+const { upsertCustomer, deductStock, checkOrderStockIssues } = require('../utils/services');
 const { notifyOrder } = require('../integrations/n8n/notify');
 const { protect, authorize } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
@@ -124,34 +124,28 @@ router.get('/my', protect, async (req, res, next) => {
   }
 });
 
-// Validates item ids/quantities/availability, ingredient stock, portion sizes & add-ons, and captures current prices.
+// Recompute tax and total.
+// Rule: dine-in discount applies to items subtotal only; tax remains calculated on the original pre-discount subtotal.
+function recomputeOrderTotals(o) {
+  const subtotal = Number(o.subtotal) || 0;
+  const discount = o.orderType === 'dine-in' ? Math.min(subtotal, Math.max(0, Math.round(Number(o.discount) || 0))) : 0;
+  o.discount = discount;
+  o.taxAmount = Math.round((subtotal * (o.taxRate || 0)) / 100);
+  o.total = Math.max(0, subtotal - discount) + (o.deliveryFee || 0) + o.taxAmount;
+}
+
+// Validates item ids/quantities/availability, portion sizes & add-ons, and captures current prices.
+// Never blocks customer orders due to ingredient stock — stock warnings are shown to staff/managers instead.
 async function priceLines(items) {
   if (!Array.isArray(items) || items.length === 0 || items.length > 50) throw new HttpError(400, 'Order must contain items');
   const lines = [];
-  const requiredStock = new Map(); // ingredientId -> { doc, needed, dishName }
-  const now = new Date();
 
   for (const it of items) {
     const qty = Number(it.quantity);
     if (!Number.isInteger(qty) || qty < 1 || qty > 99) throw new HttpError(400, 'Invalid quantity');
-    const menu = await MenuItem.findById(it.menuItem).populate('ingredients.ingredient').catch(() => null);
+    const menu = await MenuItem.findById(it.menuItem).catch(() => null);
     if (!menu) throw new HttpError(400, 'A menu item no longer exists');
     if (!menu.isAvailable) throw new HttpError(400, `${menu.name} is currently unavailable`);
-
-    // Check ingredient stock availability before accepting the order
-    for (const reqIng of menu.ingredients || []) {
-      const doc = reqIng.ingredient;
-      if (!doc || doc.quantity <= 0) {
-        throw new HttpError(400, `${menu.name} is out of stock (${doc ? doc.name : 'ingredient'} unavailable)`);
-      }
-      if (doc.expiryDate && new Date(doc.expiryDate) < now) {
-        throw new HttpError(400, `${menu.name} is unavailable (${doc.name} is expired)`);
-      }
-      const id = String(doc._id);
-      const prev = requiredStock.get(id) || { doc, needed: 0, dishName: menu.name };
-      prev.needed += (reqIng.quantity || 0) * qty;
-      requiredStock.set(id, prev);
-    }
 
     let unitPrice = menu.price;
     let portion = undefined;
@@ -183,12 +177,6 @@ async function priceLines(items) {
     });
   }
 
-  for (const { doc, needed, dishName } of requiredStock.values()) {
-    if (doc.quantity < needed) {
-      throw new HttpError(400, `${dishName} cannot be ordered — insufficient ${doc.name} in stock`);
-    }
-  }
-
   return lines;
 }
 
@@ -198,6 +186,16 @@ router.post('/pos', staff, async (req, res, next) => {
     const { orderType, items, notes, customer = {} } = req.body;
     if (!['dine-in', 'takeaway'].includes(orderType)) throw new HttpError(400, 'orderType must be dine-in or takeaway');
     const lines = await priceLines(items);
+    if (!req.body.forceStock) {
+      const stockIssues = await checkOrderStockIssues(lines);
+      if (stockIssues.length > 0) {
+        return res.status(409).json({
+          message: 'Order cannot be completed due to insufficient stock.',
+          code: 'INSUFFICIENT_STOCK',
+          reasons: stockIssues,
+        });
+      }
+    }
     let table = null;
     if (orderType === 'dine-in') {
       table = await Table.findById(req.body.table).catch(() => null);
@@ -251,11 +249,49 @@ router.put('/:id/items', staff, async (req, res, next) => {
     if (req.user.role === 'waiter' && o.source === 'website') throw new HttpError(403, 'Waiters cannot access website orders');
     if (!['pending', 'confirmed'].includes(o.status)) throw new HttpError(409, 'Order can no longer be edited');
     if (o.payment.status === 'paid') throw new HttpError(409, 'Paid orders cannot be edited');
-    const fee = o.deliveryFee || 0;
     o.items = await priceLines(req.body.items);
     o.subtotal = o.items.reduce((s, l) => s + l.price * l.quantity, 0);
-    o.taxAmount = Math.round((o.subtotal * (o.taxRate || 0)) / 100);
-    o.total = o.subtotal + fee + o.taxAmount;
+    recomputeOrderTotals(o);
+    await o.save();
+    res.json(o);
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Manager/Admin only: apply or update discount on dine-in orders.
+// Discount applies to items subtotal only; tax remains calculated on the original pre-discount subtotal.
+router.patch('/:id/discount', protect, authorize('manager'), async (req, res, next) => {
+  try {
+    const o = await Order.findById(req.params.id);
+    if (!o) throw new HttpError(404, 'Order not found');
+    if (o.orderType !== 'dine-in') {
+      throw new HttpError(400, 'Discounts can only be applied to dine-in orders');
+    }
+    if (['completed', 'cancelled'].includes(o.status)) {
+      throw new HttpError(409, 'Discount cannot be changed on completed or cancelled orders');
+    }
+
+    const type = req.body.type === 'percent' ? 'percent' : 'amount';
+    const rawVal = req.body.value !== undefined ? req.body.value : req.body.discount;
+    const num = Number(rawVal);
+    if (!Number.isFinite(num) || num < 0) {
+      throw new HttpError(400, 'Discount value must be 0 or greater');
+    }
+
+    const subtotal = Number(o.subtotal) || 0;
+    let discountAmount = 0;
+    if (type === 'percent') {
+      if (num > 100) throw new HttpError(400, 'Percentage discount cannot exceed 100%');
+      discountAmount = Math.round((subtotal * num) / 100);
+    } else {
+      if (num > subtotal) throw new HttpError(400, `Discount cannot exceed items subtotal (Rs. ${subtotal})`);
+      discountAmount = Math.round(num);
+    }
+
+    o.discount = discountAmount;
+    o.discountReason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 120) : '';
+    recomputeOrderTotals(o);
     await o.save();
     res.json(o);
   } catch (e) {
@@ -283,6 +319,8 @@ router.get('/:id/bill', staff, async (req, res, next) => {
         amount: i.price * i.quantity,
       })),
       subtotal: o.subtotal,
+      discount: o.discount || 0,
+      discountReason: o.discountReason || '',
       deliveryFee: o.deliveryFee || 0,
       taxRate: o.taxRate || 0,
       taxAmount: o.taxAmount || 0,
@@ -393,8 +431,7 @@ router.put('/:id', staff, async (req, res, next) => {
       const method = o.payment.method;
       const rate = method === 'cash' ? (settings.tax?.cash || 0) : method === 'card' ? (settings.tax?.card || 0) : 0;
       o.taxRate = rate;
-      o.taxAmount = Math.round(((o.subtotal || 0) * rate) / 100);
-      o.total = (o.subtotal || 0) + (o.deliveryFee || 0) + o.taxAmount;
+      recomputeOrderTotals(o);
     }
     if (req.body.status) {
       if (!['admin', 'manager', 'cashier'].includes(req.user.role)) {
@@ -419,6 +456,17 @@ router.put('/:id', staff, async (req, res, next) => {
         }
         if (o.payment.status !== 'paid' || !['cash', 'card'].includes(o.payment.method)) {
           throw new HttpError(400, 'Select payment method (cash or card) before marking the order completed');
+        }
+      }
+      // Warn manager/staff if stock is insufficient before confirming/completing (unless forceStock is confirmed).
+      if (['confirmed', 'completed'].includes(req.body.status) && !o.stockDeducted && !req.body.forceStock) {
+        const stockIssues = await checkOrderStockIssues(o);
+        if (stockIssues.length > 0) {
+          return res.status(409).json({
+            message: 'Order cannot be completed due to insufficient stock.',
+            code: 'INSUFFICIENT_STOCK',
+            reasons: stockIssues,
+          });
         }
       }
       o.status = req.body.status;

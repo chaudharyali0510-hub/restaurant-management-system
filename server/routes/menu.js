@@ -68,21 +68,28 @@ router.get('/', publicReadLimiter, async (req, res, next) => {
     const docs = await MenuItem.find(filter)
       .populate('category', 'name')
       .populate('ingredients.ingredient', 'name unit quantity expiryDate')
+      .populate('portions.ingredients.ingredient', 'name unit quantity expiryDate')
       .sort('name');
     const now = new Date();
+    const isIngredientMissing = (r) =>
+      !r.ingredient ||
+      r.ingredient.quantity <= 0 ||
+      r.ingredient.quantity < r.quantity ||
+      (r.ingredient.expiryDate && new Date(r.ingredient.expiryDate) < now);
+
     const withStock = docs.map((d) => {
       const obj = d.toObject();
-      const missing = (obj.ingredients || []).some(
-        (r) =>
-          !r.ingredient ||
-          r.ingredient.quantity <= 0 ||
-          r.ingredient.quantity < r.quantity ||
-          (r.ingredient.expiryDate && new Date(r.ingredient.expiryDate) < now)
-      );
+      const dishMissing = (obj.ingredients || []).some(isIngredientMissing);
+      const portionMissing = (obj.portions || []).some((p) => (p.ingredients || []).some(isIngredientMissing));
       if (!includeInternal) {
         delete obj.ingredients;
+        if (Array.isArray(obj.portions)) {
+          obj.portions = obj.portions.map(({ ingredients, ...rest }) => rest);
+        }
+        // Customers should never be blocked or shown "Out of Stock" due to internal ingredient stock.
+        return { ...obj, inStock: true };
       }
-      return { ...obj, inStock: !missing };
+      return { ...obj, inStock: !(dishMissing || portionMissing) };
     });
     res.json(withStock);
   } catch (e) {

@@ -70,7 +70,7 @@ export default function PosPanel() {
     }
   };
 
-  const submit = async () => {
+  const submit = async (forceStock = false) => {
     setError('');
     setMsg('');
     try {
@@ -82,6 +82,7 @@ export default function PosPanel() {
           table: type === 'dine-in' ? table : undefined,
           customer,
           notes,
+          ...(forceStock && { forceStock: true }),
           items: lines.map((l) => ({
             menuItem: l.menuItem,
             quantity: l.quantity,
@@ -96,7 +97,14 @@ export default function PosPanel() {
       setTable('');
       loadTables();
     } catch (e) {
-      setError(e.message);
+      if (e.data?.code === 'INSUFFICIENT_STOCK') {
+        const list = (e.data.reasons || [e.message]).map((r) => `• ${r}`).join('\n');
+        if (window.confirm(`Order cannot be completed due to the following reason(s):\n\n${list}\n\nStill want to continue?`)) {
+          return submit(true);
+        }
+      } else {
+        setError(e.message);
+      }
     }
   };
 
@@ -208,7 +216,7 @@ export default function PosPanel() {
         <label>Notes<textarea value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
         {error && <p className="error">{error}</p>}
         {msg && <p>{msg}</p>}
-        <button disabled={lines.length === 0 || (type === 'dine-in' && !table)} onClick={submit} style={{ width: '100%' }}>
+        <button disabled={lines.length === 0 || (type === 'dine-in' && !table)} onClick={() => submit(false)} style={{ width: '100%' }}>
           Create order
         </button>
       </div>

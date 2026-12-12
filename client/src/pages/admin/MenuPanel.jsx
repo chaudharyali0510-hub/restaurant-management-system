@@ -126,6 +126,7 @@ export default function MenuPanel() {
   const [dragOverDish, setDragOverDish] = useState(false);
   const [showUrlInput, setShowUrlInput] = useState(false);
   const [ingSearch, setIngSearch] = useState('');
+  const [ingTarget, setIngTarget] = useState('default'); // 'default' or portion index (number)
   const [draftSavedAt, setDraftSavedAt] = useState('');
   const dishFileRef = useRef(null);
   const secDetailsRef = useRef(null);
@@ -339,6 +340,7 @@ export default function MenuPanel() {
     setEditing(null);
     setShowUrlInput(false);
     setIngSearch('');
+    setIngTarget('default');
     const defaultCat = activeCategoryObj?._id || cats[0]?._id || '';
     let restored = null;
     try {
@@ -362,6 +364,16 @@ export default function MenuPanel() {
     setShowUrlInput(false);
     setIngSearch('');
     setDraftSavedAt('');
+    const mappedPortions = (i.portions || []).map((p) => ({
+      label: p.label,
+      price: p.price,
+      calories: p.calories ?? '',
+      ingredients: (p.ingredients || []).map((row) => ({
+        ingredient: row.ingredient?._id || row.ingredient || '',
+        quantity: row.quantity,
+      })),
+    }));
+    setIngTarget(mappedPortions.length > 0 ? 0 : 'default');
     setForm({
       name: i.name,
       description: i.description || '',
@@ -369,7 +381,7 @@ export default function MenuPanel() {
       calories: i.calories ?? '',
       image: i.image || '',
       category: i.category?._id || i.category || '',
-      portions: (i.portions || []).map((p) => ({ label: p.label, price: p.price, calories: p.calories ?? '' })),
+      portions: mappedPortions,
       addons: (i.addons || []).map((a) => ({ group: a.group || 'Add-ons', name: a.name, price: a.price || 0 })),
       ingredients: (i.ingredients || []).map((row) => ({
         ingredient: row.ingredient?._id || row.ingredient || '',
@@ -386,6 +398,16 @@ export default function MenuPanel() {
     setShowUrlInput(false);
     setIngSearch('');
     setDraftSavedAt('Duplicated from existing item');
+    const mappedPortions = (i.portions || []).map((p) => ({
+      label: p.label,
+      price: p.price,
+      calories: p.calories ?? '',
+      ingredients: (p.ingredients || []).map((row) => ({
+        ingredient: row.ingredient?._id || row.ingredient || '',
+        quantity: row.quantity,
+      })),
+    }));
+    setIngTarget(mappedPortions.length > 0 ? 0 : 'default');
     setForm({
       name: `${i.name} (Copy)`,
       description: i.description || '',
@@ -393,7 +415,7 @@ export default function MenuPanel() {
       calories: i.calories ?? '',
       image: i.image || '',
       category: i.category?._id || i.category || '',
-      portions: (i.portions || []).map((p) => ({ label: p.label, price: p.price, calories: p.calories ?? '' })),
+      portions: mappedPortions,
       addons: (i.addons || []).map((a) => ({ group: a.group || 'Add-ons', name: a.name, price: a.price || 0 })),
       ingredients: (i.ingredients || []).map((row) => ({
         ingredient: row.ingredient?._id || row.ingredient || '',
@@ -436,29 +458,36 @@ export default function MenuPanel() {
 
   // Portions helpers
   const addPortionRow = () =>
-    setForm((f) => ({ ...f, portions: [...f.portions, { label: '', price: '', calories: '' }] }));
+    setForm((f) => {
+      const next = [...f.portions, { label: '', price: '', calories: '', ingredients: [] }];
+      if (f.portions.length === 0) setIngTarget(0);
+      return { ...f, portions: next };
+    });
   const updatePortionRow = (idx, field, value) =>
     setForm((f) => ({ ...f, portions: f.portions.map((r, i) => (i === idx ? { ...r, [field]: value } : r)) }));
-  const removePortionRow = (idx) =>
+  const removePortionRow = (idx) => {
     setForm((f) => ({ ...f, portions: f.portions.filter((_, i) => i !== idx) }));
+    setIngTarget((cur) => (typeof cur === 'number' && cur >= idx ? 'default' : cur));
+  };
 
   const applyPreset = (preset) => {
     if (preset === 'desi') {
       setForm((f) => ({
         ...f,
         portions: [
-          { label: 'Half (0.5kg)', price: '', calories: '' },
-          { label: 'Full (1kg)', price: '', calories: '' },
-          { label: 'Family (2kg)', price: '', calories: '' },
+          { label: 'Half (0.5kg)', price: '', calories: '', ingredients: [] },
+          { label: 'Full (1kg)', price: '', calories: '', ingredients: [] },
+          { label: 'Family (2kg)', price: '', calories: '', ingredients: [] },
         ],
       }));
+      setIngTarget(0);
     } else if (preset === 'pizza') {
       setForm((f) => ({
         ...f,
         portions: [
-          { label: 'Small (9")', price: '', calories: '' },
-          { label: 'Medium (12")', price: '', calories: '' },
-          { label: 'Large (15")', price: '', calories: '' },
+          { label: 'Small (9")', price: '', calories: '', ingredients: [] },
+          { label: 'Medium (12")', price: '', calories: '', ingredients: [] },
+          { label: 'Large (15")', price: '', calories: '', ingredients: [] },
         ],
         addons:
           f.addons.length > 0
@@ -469,6 +498,7 @@ export default function MenuPanel() {
                 { group: 'Toppings', name: 'Black Olives', price: 100 },
               ],
       }));
+      setIngTarget(0);
     }
   };
 
@@ -489,28 +519,50 @@ export default function MenuPanel() {
     return [...map.entries()];
   }, [form.addons]);
 
-  // Ingredients helpers
+  // Ingredients helpers (supports dish-level 'default' OR per-portion index)
+  const activeIngTarget =
+    typeof ingTarget === 'number' && ingTarget >= 0 && ingTarget < form.portions.length ? ingTarget : 'default';
+
+  const activeIngredients = useMemo(
+    () => (activeIngTarget === 'default' ? form.ingredients : form.portions[activeIngTarget]?.ingredients || []),
+    [activeIngTarget, form.ingredients, form.portions]
+  );
+
+  const setActiveIngredients = (updater) => {
+    setForm((f) => {
+      if (activeIngTarget === 'default') {
+        return { ...f, ingredients: updater(f.ingredients || []) };
+      }
+      return {
+        ...f,
+        portions: f.portions.map((p, idx) =>
+          idx === activeIngTarget ? { ...p, ingredients: updater(p.ingredients || []) } : p
+        ),
+      };
+    });
+  };
+
   const linkIngredientById = (invId) => {
     if (!invId) return;
-    if (form.ingredients.some((r) => r.ingredient === invId)) return;
-    setForm((f) => ({ ...f, ingredients: [...f.ingredients, { ingredient: invId, quantity: '1' }] }));
+    if (activeIngredients.some((r) => r.ingredient === invId)) return;
+    setActiveIngredients((list) => [...list, { ingredient: invId, quantity: '1' }]);
     setIngSearch('');
   };
   const updateIngredientRow = (idx, field, value) =>
-    setForm((f) => ({ ...f, ingredients: f.ingredients.map((row, i) => (i === idx ? { ...row, [field]: value } : row)) }));
+    setActiveIngredients((list) => list.map((row, i) => (i === idx ? { ...row, [field]: value } : row)));
   const removeIngredientRow = (idx) =>
-    setForm((f) => ({ ...f, ingredients: f.ingredients.filter((_, i) => i !== idx) }));
+    setActiveIngredients((list) => list.filter((_, i) => i !== idx));
 
   const invById = (id) => inventory.find((inv) => inv._id === id);
 
   const matchingInventory = useMemo(() => {
-    const linked = new Set(form.ingredients.map((r) => r.ingredient));
+    const linked = new Set(activeIngredients.map((r) => r.ingredient));
     const q = ingSearch.trim().toLowerCase();
     return inventory
       .filter((inv) => !linked.has(inv._id))
       .filter((inv) => !q || inv.name.toLowerCase().includes(q))
       .slice(0, 6);
-  }, [inventory, form.ingredients, ingSearch]);
+  }, [inventory, activeIngredients, ingSearch]);
 
   // Validation & Save Dish
   const parseCalories = (v) => {
@@ -528,6 +580,24 @@ export default function MenuPanel() {
       return;
     }
 
+    const cleanIngredientList = (rows, contextLabel) => {
+      const cleaned = [];
+      const seen = new Set();
+      for (const row of rows || []) {
+        if (!row.ingredient && !row.quantity) continue;
+        const qty = Number(row.quantity);
+        if (!row.ingredient || !Number.isFinite(qty) || qty <= 0) {
+          return { error: `Each linked ingredient (${contextLabel}) needs a quantity greater than 0.` };
+        }
+        if (seen.has(row.ingredient)) {
+          return { error: `Duplicate ingredient linked in ${contextLabel} — combine quantities into a single row.` };
+        }
+        seen.add(row.ingredient);
+        cleaned.push({ ingredient: row.ingredient, quantity: qty });
+      }
+      return { cleaned };
+    };
+
     const cleanedPortions = [];
     for (const row of form.portions) {
       if (!row.label && row.price === '') continue;
@@ -541,7 +611,12 @@ export default function MenuPanel() {
         setError(`Calories for portion "${row.label.trim()}" must be between 0 and 20000.`);
         return;
       }
-      cleanedPortions.push({ label: row.label.trim(), price: pr, calories: kcal.value });
+      const ingRes = cleanIngredientList(row.ingredients, `portion "${row.label.trim()}"`);
+      if (ingRes.error) {
+        setError(ingRes.error);
+        return;
+      }
+      cleanedPortions.push({ label: row.label.trim(), price: pr, calories: kcal.value, ingredients: ingRes.cleaned });
     }
 
     const cleanedAddons = [];
@@ -555,22 +630,12 @@ export default function MenuPanel() {
       cleanedAddons.push({ group: (row.group || 'Add-ons').trim(), name: row.name.trim(), price: pr });
     }
 
-    const cleanedIngredients = [];
-    const seen = new Set();
-    for (const row of form.ingredients) {
-      if (!row.ingredient && !row.quantity) continue;
-      const qty = Number(row.quantity);
-      if (!row.ingredient || !Number.isFinite(qty) || qty <= 0) {
-        setError('Each linked ingredient needs a quantity greater than 0.');
-        return;
-      }
-      if (seen.has(row.ingredient)) {
-        setError('Duplicate ingredient linked — combine quantities into a single row.');
-        return;
-      }
-      seen.add(row.ingredient);
-      cleanedIngredients.push({ ingredient: row.ingredient, quantity: qty });
+    const dishIngRes = cleanIngredientList(form.ingredients, 'default dish recipe');
+    if (dishIngRes.error) {
+      setError(dishIngRes.error);
+      return;
     }
+    const cleanedIngredients = dishIngRes.cleaned;
 
     if (cleanedPortions.length === 0 && (form.price === '' || Number(form.price) < 0)) {
       setError('Enter a base price or add at least one portion size.');
@@ -1123,7 +1188,8 @@ export default function MenuPanel() {
                   {pagedItems.map((i) => {
                     const displayPrice =
                       i.portions?.length > 0 ? Math.min(...i.portions.map((p) => Number(p.price) || 0)) : Number(i.price) || 0;
-                    const ingCount = (i.ingredients || []).length;
+                    const portionIngCount = (i.portions || []).reduce((s, p) => s + (p.ingredients || []).length, 0);
+                    const ingCount = (i.ingredients || []).length + portionIngCount;
                     const addonLabels = [...new Set((i.addons || []).map((a) => a.name).filter(Boolean))];
                     return (
                       <tr key={i._id} className={selectedIds.has(i._id) ? 'selected' : ''}>
@@ -1663,13 +1729,41 @@ export default function MenuPanel() {
                       <span>Ingredients per Serving</span>
                       <div className="mm-auto-pill">Auto-deducted from inventory</div>
 
+                      {form.portions.length > 0 && (
+                        <div className="mm-chip-row" style={{ marginBottom: 8 }}>
+                          {form.portions.map((p, idx) => (
+                            <button
+                              type="button"
+                              key={idx}
+                              className={`mm-preset-btn ${activeIngTarget === idx ? 'active' : ''}`}
+                              style={activeIngTarget === idx ? { background: '#14532d', color: '#fff', borderColor: '#14532d' } : undefined}
+                              onClick={() => setIngTarget(idx)}
+                            >
+                              {p.label.trim() || `Portion ${idx + 1}`} ({(p.ingredients || []).length})
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            className={`mm-preset-btn ${activeIngTarget === 'default' ? 'active' : ''}`}
+                            style={activeIngTarget === 'default' ? { background: '#14532d', color: '#fff', borderColor: '#14532d' } : undefined}
+                            onClick={() => setIngTarget('default')}
+                          >
+                            Default ({form.ingredients.length})
+                          </button>
+                        </div>
+                      )}
+
                       {inventory.length === 0 ? (
                         <p className="mm-hint">No ingredients in Inventory yet. Add them in the Inventory tab first.</p>
                       ) : (
                         <>
                           <div className="mm-ing-picker">
                             <input
-                              placeholder="Search & link ingredients..."
+                              placeholder={
+                                activeIngTarget === 'default'
+                                  ? 'Search & link default ingredients...'
+                                  : `Search & link for ${form.portions[activeIngTarget]?.label || `Portion ${activeIngTarget + 1}`}...`
+                              }
                               value={ingSearch}
                               onChange={(e) => setIngSearch(e.target.value)}
                             />
@@ -1702,7 +1796,7 @@ export default function MenuPanel() {
                             >
                               <option value="">+ Link Ingredient...</option>
                               {inventory
-                                .filter((inv) => !form.ingredients.some((r) => r.ingredient === inv._id))
+                                .filter((inv) => !activeIngredients.some((r) => r.ingredient === inv._id))
                                 .map((inv) => (
                                   <option key={inv._id} value={inv._id}>
                                     {inv.name} ({inv.quantity} {inv.unit})
@@ -1711,9 +1805,9 @@ export default function MenuPanel() {
                             </select>
                           </div>
 
-                          {form.ingredients.length > 0 && (
+                          {activeIngredients.length > 0 && (
                             <div className="mm-mini-list" style={{ marginTop: 8 }}>
-                              {form.ingredients.map((row, idx) => {
+                              {activeIngredients.map((row, idx) => {
                                 const inv = invById(row.ingredient);
                                 return (
                                   <div className="mm-ing-linked-row" key={row.ingredient || idx}>

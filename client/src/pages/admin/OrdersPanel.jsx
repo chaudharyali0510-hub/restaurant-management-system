@@ -22,9 +22,15 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
   const [tax, setTax] = useState({ cash: 0, card: 0 });
   const [qrModal, setQrModal] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [stockWarning, setStockWarning] = useState(null); // { id, body, order, reasons }
+  const [discType, setDiscType] = useState('amount'); // amount | percent
+  const [discValue, setDiscValue] = useState('');
+  const [discReason, setDiscReason] = useState('');
+  const [discBusy, setDiscBusy] = useState(false);
   const [error, setError] = useState('');
   const canPay = ['admin', 'manager', 'cashier'].includes(user.role);
   const canManageStatus = ['admin', 'manager', 'cashier'].includes(user.role);
+  const canDiscount = ['admin', 'manager'].includes(user.role);
 
   const load = useCallback(() => {
     api('/orders', { token }).then(setOrders).catch((e) => setError(e.message));
@@ -128,16 +134,62 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
       setError(`Order ${order.reference}: please select Cash or Card payment before marking it completed.`);
       return;
     }
-    try { await api(`/orders/${id}`, { method: 'PUT', token, body }); load(); } catch (e) { setError(e.message); }
+    try {
+      await api(`/orders/${id}`, { method: 'PUT', token, body });
+      setStockWarning(null);
+      load();
+    } catch (e) {
+      if (e.data?.code === 'INSUFFICIENT_STOCK') {
+        setStockWarning({
+          id,
+          body,
+          order,
+          reasons: Array.isArray(e.data.reasons) && e.data.reasons.length ? e.data.reasons : [e.message],
+        });
+      } else {
+        setError(e.message);
+      }
+    }
   };
+
+  const applyDiscount = async (e, overrideValue) => {
+    if (e) e.preventDefault();
+    if (!selected) return;
+    setError('');
+    setDiscBusy(true);
+    try {
+      const value = overrideValue !== undefined ? overrideValue : Number(discValue);
+      await api(`/orders/${selected._id}/discount`, {
+        method: 'PATCH',
+        token,
+        body: { type: overrideValue !== undefined ? 'amount' : discType, value, reason: overrideValue === 0 ? '' : discReason },
+      });
+      if (overrideValue === 0) {
+        setDiscValue('');
+        setDiscReason('');
+      }
+      load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setDiscBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    setDiscValue(selected?.discount ? String(selected.discount) : '');
+    setDiscType('amount');
+    setDiscReason(selected?.discountReason || '');
+  }, [selected?._id, selected?.discount, selected?.discountReason]);
 
   const showBill = async (id) => {
     try {
       const b = await api(`/orders/${id}/bill`, { token });
       const w = window.open('', '_blank', 'width=380,height=720');
       const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      const discountLine = b.discount > 0 ? `Discount (Dine-in): -Rs. ${b.discount}\n` : '';
       const feeLine = b.deliveryFee > 0 ? `Delivery: Rs. ${b.deliveryFee}\n` : '';
-      const taxLine = b.taxAmount > 0 ? `Tax (${b.taxRate}%): Rs. ${b.taxAmount}\n` : '';
+      const taxLine = b.taxAmount > 0 ? `Tax (${b.taxRate}% on subtotal): Rs. ${b.taxAmount}\n` : '';
       const qrBlock = b.feedback?.qrDataUrl
         ? `<div style="text-align:center;margin-top:14px;padding-top:12px;border-top:1px dashed #666;font-family:monospace">
             <div style="font-size:12px;font-weight:bold;margin-bottom:6px">Enjoyed your meal?</div>
@@ -145,7 +197,7 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
             <div style="font-size:11px;margin-top:4px">Scan to share your feedback</div>
           </div>`
         : '';
-      w.document.write(`<pre style="font-family:monospace">${esc(b.restaurant.name)}\n${esc(b.restaurant.address || '')}\n${esc(b.restaurant.phone || '')}\n--------------------------------\nOrder: ${esc(b.reference)}\n${new Date(b.date).toLocaleString()}\n${esc(b.orderType)}\n--------------------------------\n${b.lines.map((l) => `${l.quantity} x ${esc(l.name)}  @${l.price} = ${l.amount}`).join('\n')}\n--------------------------------\nSubtotal: Rs. ${b.subtotal}\n${feeLine}${taxLine}TOTAL: Rs. ${b.total}\nPayment: ${esc(b.payment.method)} (${esc(b.payment.status)})</pre>${qrBlock}`);
+      w.document.write(`<pre style="font-family:monospace">${esc(b.restaurant.name)}\n${esc(b.restaurant.address || '')}\n${esc(b.restaurant.phone || '')}\n--------------------------------\nOrder: ${esc(b.reference)}\n${new Date(b.date).toLocaleString()}\n${esc(b.orderType)}\n--------------------------------\n${b.lines.map((l) => `${l.quantity} x ${esc(l.name)}  @${l.price} = ${l.amount}`).join('\n')}\n--------------------------------\nSubtotal: Rs. ${b.subtotal}\n${discountLine}${feeLine}${taxLine}TOTAL: Rs. ${b.total}\nPayment: ${esc(b.payment.method)} (${esc(b.payment.status)})</pre>${qrBlock}`);
       w.document.close();
       w.print();
     } catch (e) { setError(e.message); }
@@ -278,17 +330,63 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
 
           <div className="detail-total-box">
             <div className="row" style={{ fontSize: '0.88rem' }}><span>Subtotal</span><span>Rs. {selected.subtotal}</span></div>
+            {selected.discount > 0 && (
+              <div className="row" style={{ fontSize: '0.88rem', color: '#15803d' }}>
+                <span>Discount{selected.discountReason ? ` (${selected.discountReason})` : ''}</span>
+                <span>-Rs. {selected.discount}</span>
+              </div>
+            )}
             {selected.deliveryFee > 0 && (
               <div className="row" style={{ fontSize: '0.88rem' }}><span>Delivery Fee</span><span>Rs. {selected.deliveryFee}</span></div>
             )}
             {selected.taxAmount > 0 && (
-              <div className="row" style={{ fontSize: '0.88rem' }}><span>Tax ({selected.taxRate}%)</span><span>Rs. {selected.taxAmount}</span></div>
+              <div className="row" style={{ fontSize: '0.88rem' }}><span>Tax ({selected.taxRate}% on subtotal)</span><span>Rs. {selected.taxAmount}</span></div>
             )}
             <div className="row" style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid var(--border)' }}>
               <strong>Total Amount</strong>
               <strong style={{ fontSize: '1.12rem', color: 'var(--forest)' }}>Rs. {selected.total}</strong>
             </div>
           </div>
+
+          {canDiscount && selected.orderType === 'dine-in' && !isFinal && (
+            <form className="detail-section" onSubmit={applyDiscount} style={{ marginTop: 10 }}>
+              <div className="detail-label" style={{ marginBottom: 6 }}>Dine-in Bill Discount (Items total only; tax unchanged)</div>
+              <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                <select
+                  value={discType}
+                  onChange={(e) => setDiscType(e.target.value)}
+                  style={{ width: 78, margin: 0, padding: '6px 8px' }}
+                  aria-label="Discount type"
+                >
+                  <option value="amount">Rs.</option>
+                  <option value="percent">%</option>
+                </select>
+                <input
+                  type="number"
+                  min="0"
+                  max={discType === 'percent' ? 100 : selected.subtotal}
+                  placeholder={discType === 'percent' ? 'e.g. 10' : 'e.g. 200'}
+                  value={discValue}
+                  onChange={(e) => setDiscValue(e.target.value)}
+                  style={{ margin: 0, padding: '6px 8px', flex: 1 }}
+                />
+                <button type="submit" className="sm" disabled={discBusy || discValue === ''}>
+                  {discBusy ? '...' : 'Apply'}
+                </button>
+                {selected.discount > 0 && (
+                  <button type="button" className="sm danger" disabled={discBusy} onClick={() => applyDiscount(null, 0)}>
+                    Clear
+                  </button>
+                )}
+              </div>
+              <input
+                placeholder="Reason (optional, e.g. VIP / Loyalty)"
+                value={discReason}
+                onChange={(e) => setDiscReason(e.target.value)}
+                style={{ marginTop: 6, marginBottom: 0, padding: '6px 8px', fontSize: '0.82rem' }}
+              />
+            </form>
+          )}
 
           {canPay && !isFinal && !isWebsiteDelivery && (
             <div className="detail-pay-row">
@@ -513,6 +611,35 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
           <div className="modal-box orders-detail-card" style={{ padding: 0, overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ maxHeight: '88vh', overflowY: 'auto' }}>
               {renderDetailContent(true)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {stockWarning && (
+        <div className="modal-backdrop" onClick={() => setStockWarning(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460 }}>
+            <h3 style={{ marginTop: 0, color: '#92400e' }}>Insufficient Stock Warning</h3>
+            <p style={{ marginTop: 4, fontSize: '0.92rem' }}>
+              Order <strong>{stockWarning.order?.reference}</strong> cannot be completed cleanly due to the following reason(s):
+            </p>
+            <ul style={{ margin: '10px 0 14px', paddingLeft: 20, fontSize: '0.88rem', color: '#991b1b' }}>
+              {stockWarning.reasons.map((r, idx) => (
+                <li key={idx} style={{ marginBottom: 4 }}>{r}</li>
+              ))}
+            </ul>
+            <p style={{ fontWeight: 600, marginBottom: 14 }}>Still want to continue?</p>
+            <div className="row" style={{ justifyContent: 'flex-end', gap: 10 }}>
+              <button type="button" className="btn-outline" onClick={() => setStockWarning(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="prof-btn-warn"
+                onClick={() => update(stockWarning.id, { ...stockWarning.body, forceStock: true }, stockWarning.order)}
+              >
+                Yes, Continue Anyway
+              </button>
             </div>
           </div>
         </div>

@@ -15,6 +15,13 @@ const menuItemSchema = new mongoose.Schema(
         label: { type: String, required: true, trim: true },
         price: { type: Number, required: true, min: 0 },
         calories: { type: Number, min: 0, default: null }, // optional kcal for this portion
+        ingredients: [
+          {
+            ingredient: { type: mongoose.Schema.Types.ObjectId, ref: 'Ingredient', required: true },
+            quantity: { type: Number, required: true, min: 0 },
+            _id: false,
+          },
+        ],
         _id: false,
       },
     ],
