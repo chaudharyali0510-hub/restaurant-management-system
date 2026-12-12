@@ -2565,7 +2565,7 @@ body {
 
 html,
 body {
-  cursor: url('/cursor-cookie.png?v=2') 8 0, auto;
+  cursor: url('/cursor-cookie.png?v=3') 4 0, auto;
 }
 
 a,
@@ -2576,7 +2576,7 @@ label,
 .order-summary-card,
 .icon-btn,
 .option-pill {
-  cursor: url('/cursor-cookie.png?v=2') 8 0, pointer;
+  cursor: url('/cursor-cookie.png?v=3') 4 0, pointer;
 }
 
 /* Opening Splash Reveal & Smooth Entrance Animations */

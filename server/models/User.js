@@ -32,11 +32,14 @@ const userSchema = new mongoose.Schema(
     hireDate: { type: Date },
     notes: { type: String, trim: true },
     isActive: { type: Boolean, default: true },
+    isEmailVerified: { type: Boolean, default: true },
     deactivatedAt: { type: Date, default: null },
     isAvailable: { type: Boolean, default: true },
     unavailabilityReason: { type: String, trim: true, default: '' },
     unavailableSince: { type: Date, default: null },
     tokenVersion: { type: Number, default: 0 },
+    emailOtpHash: { type: String, select: false, default: null },
+    emailOtpExpiresAt: { type: Date, select: false, default: null },
     resetCodeHash: { type: String, select: false, default: null },
     resetCodeExpiresAt: { type: Date, select: false, default: null },
   },
@@ -59,6 +62,8 @@ userSchema.set('toJSON', {
   transform: (doc, ret) => {
     delete ret.password;
     delete ret.tokenVersion;
+    delete ret.emailOtpHash;
+    delete ret.emailOtpExpiresAt;
     delete ret.resetCodeHash;
     delete ret.resetCodeExpiresAt;
     delete ret.__v;

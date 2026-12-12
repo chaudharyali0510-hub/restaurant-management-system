@@ -44,6 +44,12 @@ export function AuthProvider({ children }) {
 
   const signup = useCallback(async ({ name, phone, email, password }) => {
     const data = await api('/auth/signup', { method: 'POST', body: { name, phone, email, password } });
+    if (data?.requiresVerification) return data;
+    return saveSession(data);
+  }, [saveSession]);
+
+  const verifyEmail = useCallback(async (email, otp) => {
+    const data = await api('/auth/verify-email', { method: 'POST', body: { email, otp } });
     return saveSession(data);
   }, [saveSession]);
 
@@ -76,7 +82,7 @@ export function AuthProvider({ children }) {
   const token = user ? 'cookie' : null;
 
   return (
-    <AuthContext.Provider value={{ token, user, loading, login, signup, loginWithGoogle, logout, updateUser, clearLocalSession }}>
+    <AuthContext.Provider value={{ token, user, loading, login, signup, verifyEmail, loginWithGoogle, logout, updateUser, clearLocalSession }}>
       {children}
     </AuthContext.Provider>
   );

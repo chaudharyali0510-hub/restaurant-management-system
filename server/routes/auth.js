@@ -6,6 +6,7 @@ const { make: makeLimiter } = require('../middleware/rateLimiters');
 const { audit, hashId } = require('../utils/audit');
 const User = require('../models/User');
 const { upsertCustomer } = require('../utils/services');
+const mailer = require('../services/mailer');
 const { protect, authorize, COOKIE_NAME } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
 
@@ -93,6 +94,13 @@ router.post('/login', loginLimiter, async (req, res, next) => {
       audit('auth.login.failed', req, { account: hashId(normalized) });
       throw new HttpError(401, 'Invalid credentials');
     }
+    if (user.isEmailVerified === false) {
+      return res.status(403).json({
+        message: 'Please verify your email with the 6-digit OTP first.',
+        requiresVerification: true,
+        email: user.email,
+      });
+    }
     clearFailedLogin(normalized);
     const token = sign(user);
     setAuthCookie(res, token);
@@ -173,7 +181,7 @@ router.post('/google', loginLimiter, async (req, res, next) => {
   }
 });
 
-// Public customer signup — always assigns role 'customer'.
+// Public customer signup — always assigns role 'customer' and requires 6-digit email OTP verification.
 router.post('/signup', signupLimiter, async (req, res, next) => {
   try {
     const { name, email, password, phone } = req.body;
@@ -183,12 +191,140 @@ router.post('/signup', signupLimiter, async (req, res, next) => {
     if (typeof password !== 'string' || password.length < 8 || password.length > 72) {
       throw new HttpError(400, 'Password must be between 8 and 72 characters');
     }
-    const user = await User.create({ name: name.trim(), email: email.trim(), password, phone: phone.trim(), role: 'customer' });
-    await upsertCustomer({ name: user.name, phone: user.phone });
+
+    const normalized = email.trim().toLowerCase();
+    const otp = String(crypto.randomInt(100000, 1000000));
+    const otpHash = crypto.createHash('sha256').update(otp).digest('hex');
+    const otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+    let user = await User.findOne({ email: normalized });
+    if (user) {
+      if (user.isEmailVerified !== false) {
+        throw new HttpError(409, 'An account with this email already exists. Please log in.');
+      }
+      // Refresh unverified pending signup so the customer can retry cleanly.
+      user.name = name.trim();
+      user.phone = phone.trim();
+      user.password = password;
+      user.emailOtpHash = otpHash;
+      user.emailOtpExpiresAt = otpExpiresAt;
+      await user.save();
+    } else {
+      user = await User.create({
+        name: name.trim(),
+        email: normalized,
+        password,
+        phone: phone.trim(),
+        role: 'customer',
+        isEmailVerified: false,
+        emailOtpHash: otpHash,
+        emailOtpExpiresAt: otpExpiresAt,
+      });
+    }
+
+    let mailResult = { sent: false };
+    try {
+      mailResult = await mailer.sendSignupOtpEmail({ to: normalized, name: user.name, code: otp });
+    } catch (mailErr) {
+      console.error('[mailer] Failed to send signup OTP email:', mailErr.message);
+      throw new HttpError(502, 'Could not send verification email. Please check Gmail SMTP settings and try again.');
+    }
+
+    audit('auth.signup.otp_sent', req, { userId: String(user._id), sent: mailResult.sent });
+
+    if (!mailResult.sent && process.env.NODE_ENV !== 'production') {
+      console.info(`[auth] Signup OTP for ${normalized}: ${otp}`);
+      return res.status(201).json({
+        requiresVerification: true,
+        email: normalized,
+        message: 'SMTP is not configured yet — use the local dev OTP shown below to verify.',
+        devOtp: otp,
+      });
+    }
+
+    res.status(201).json({
+      requiresVerification: true,
+      email: normalized,
+      message: `We sent a 6-digit verification code to ${normalized}. Please check your inbox (and spam folder).`,
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Verify 6-digit signup OTP and log the customer in.
+router.post('/verify-email', loginLimiter, async (req, res, next) => {
+  try {
+    const { email, otp } = req.body || {};
+    if (typeof email !== 'string' || !email.trim()) throw new HttpError(400, 'Email is required');
+    if (typeof otp !== 'string' || !/^\d{6}$/.test(otp.trim())) throw new HttpError(400, 'Enter the 6-digit verification code');
+
+    const normalized = email.trim().toLowerCase();
+    const user = await User.findOne({ email: normalized }).select('+emailOtpHash +emailOtpExpiresAt');
+    if (!user || !user.isActive) throw new HttpError(400, 'Invalid or expired verification code');
+
+    if (user.isEmailVerified !== false) {
+      throw new HttpError(400, 'Email is already verified. Please log in.');
+    }
+    if (!user.emailOtpHash || !user.emailOtpExpiresAt || new Date(user.emailOtpExpiresAt).getTime() < Date.now()) {
+      throw new HttpError(400, 'Verification code has expired. Please request a new code.');
+    }
+
+    const expected = Buffer.from(user.emailOtpHash, 'hex');
+    const provided = crypto.createHash('sha256').update(otp.trim()).digest();
+    if (expected.length !== provided.length || !crypto.timingSafeEqual(expected, provided)) {
+      throw new HttpError(400, 'Invalid verification code');
+    }
+
+    user.isEmailVerified = true;
+    user.emailOtpHash = null;
+    user.emailOtpExpiresAt = null;
+    await user.save();
+
+    if (user.phone) {
+      await upsertCustomer({ name: user.name, phone: user.phone }).catch(() => {});
+    }
+
     const token = sign(user);
     setAuthCookie(res, token);
-    audit('auth.signup', req, { userId: String(user._id), role: 'customer' });
-    res.status(201).json({ token, user });
+    audit('auth.signup.verified', req, { userId: String(user._id), role: user.role });
+    res.json({ token, user });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Resend a fresh 6-digit signup OTP for an unverified email.
+router.post('/resend-otp', signupLimiter, async (req, res, next) => {
+  try {
+    const { email } = req.body || {};
+    if (typeof email !== 'string' || !email.trim()) throw new HttpError(400, 'Email is required');
+
+    const normalized = email.trim().toLowerCase();
+    const user = await User.findOne({ email: normalized });
+    if (!user || !user.isActive || user.isEmailVerified !== false) {
+      return res.json({ message: 'If an unverified account exists for that email, a new code has been sent.' });
+    }
+
+    const otp = String(crypto.randomInt(100000, 1000000));
+    user.emailOtpHash = crypto.createHash('sha256').update(otp).digest('hex');
+    user.emailOtpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    await user.save();
+
+    let mailResult = { sent: false };
+    try {
+      mailResult = await mailer.sendSignupOtpEmail({ to: normalized, name: user.name, code: otp });
+    } catch (mailErr) {
+      console.error('[mailer] Failed to resend signup OTP:', mailErr.message);
+      throw new HttpError(502, 'Could not send verification email. Please check Gmail SMTP settings.');
+    }
+
+    audit('auth.signup.otp_resent', req, { userId: String(user._id), sent: mailResult.sent });
+    if (!mailResult.sent && process.env.NODE_ENV !== 'production') {
+      console.info(`[auth] Resent signup OTP for ${normalized}: ${otp}`);
+      return res.json({ message: 'A new verification code has been generated.', devOtp: otp });
+    }
+    res.json({ message: `A new 6-digit verification code has been sent to ${normalized}.` });
   } catch (e) {
     next(e);
   }
@@ -230,8 +366,15 @@ router.post('/forgot-password', loginLimiter, async (req, res, next) => {
     user.resetCodeExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
     await user.save();
 
-    audit('auth.password.reset_requested', req, { userId: String(user._id) });
-    if (process.env.NODE_ENV !== 'production') {
+    let mailResult = { sent: false };
+    try {
+      mailResult = await mailer.sendPasswordResetEmail({ to: normalized, name: user.name, code });
+    } catch (mailErr) {
+      console.error('[mailer] Failed to send password reset email:', mailErr.message);
+    }
+
+    audit('auth.password.reset_requested', req, { userId: String(user._id), sent: mailResult.sent });
+    if (!mailResult.sent && process.env.NODE_ENV !== 'production') {
       console.info(`[auth] Password reset code for ${normalized}: ${code}`);
       return res.json({ message: genericMsg, devResetCode: code });
     }
