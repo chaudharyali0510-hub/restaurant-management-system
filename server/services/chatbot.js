@@ -17,6 +17,7 @@ const mongoose = require('mongoose');
 const MenuItem = require('../models/MenuItem');
 const Order = require('../models/Order');
 const Settings = require('../models/Settings');
+const { hasAnyLlmKey, hasFallbackKey, callFallbackProviders } = require('./llmFallback');
 require('../models/Category'); // register model for populate
 require('../models/Ingredient');
 
@@ -465,21 +466,43 @@ async function chat({ message, history = [], cart = [] }) {
   let refs = [];
   let showCheckout = false;
 
-  if (process.env.GEMINI_API_KEY) {
-    try {
-      const data = {
-        restaurant: info,
-        menu: menuForPrompt(menu),
-        ...(cartInfo && { customer_cart: cartInfo }),
-        ...(orderRef && { order_lookup: order ? { found: true, ...order } : { found: false, reference: orderRef } }),
-      };
-      const out = await callGemini({ message, history, data, restaurantName: info.name });
+  if (hasAnyLlmKey()) {
+    const data = {
+      restaurant: info,
+      menu: menuForPrompt(menu),
+      ...(cartInfo && { customer_cart: cartInfo }),
+      ...(orderRef && { order_lookup: order ? { found: true, ...order } : { found: false, reference: orderRef } }),
+    };
+
+    let out = null;
+    if (process.env.GEMINI_API_KEY) {
+      try {
+        out = await callGemini({ message, history, data, restaurantName: info.name });
+      } catch (e) {
+        console.error('[chatbot] Gemini unavailable:', e.message);
+      }
+    }
+
+    if (!out && hasFallbackKey()) {
+      try {
+        const fbRes = await callFallbackProviders({
+          system: systemInstruction(info.name),
+          prompt: buildPrompt({ message, history, data }),
+          schema: RESPONSE_SCHEMA,
+          maxTokens: 1200,
+        });
+        out = fbRes.parsed;
+        console.info(`[chatbot] Answered using fallback provider: ${fbRes.provider}`);
+      } catch (e) {
+        console.error('[chatbot] All fallback LLM providers failed, using basic mode:', e.message);
+      }
+    }
+
+    if (out) {
       reply = out.reply.trim().slice(0, 2000);
-      refs = out.item_refs;
+      refs = Array.isArray(out.item_refs) ? out.item_refs : [];
       showCheckout = Boolean(out.show_checkout);
       mode = 'ai';
-    } catch (e) {
-      console.error('[chatbot] Gemini unavailable, using fallback:', e.message);
     }
   }
 

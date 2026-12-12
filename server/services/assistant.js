@@ -7,6 +7,7 @@
 //    are validated against real DB records and require explicit Admin approval (with Undo).
 const reports = require('./reports');
 const Settings = require('../models/Settings');
+const { hasAnyLlmKey, hasFallbackKey, callFallbackProviders } = require('./llmFallback');
 
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const API_REVISION = '2026-05-20';
@@ -376,15 +377,39 @@ async function fallbackAnswer(question) {
 // Public Advisor API
 // ---------------------------------------------------------------------------------------------
 
+async function callAdvisorLlm({ prompt, restaurantName }) {
+  let geminiErr;
+  if (process.env.GEMINI_API_KEY) {
+    try {
+      const { parsed, model } = await callGemini({ prompt, restaurantName });
+      return { parsed, model, provider: `Gemini (${model})` };
+    } catch (err) {
+      geminiErr = err;
+      console.warn('[advisor] Gemini failed:', err.message);
+    }
+  }
+  if (hasFallbackKey()) {
+    const fb = await callFallbackProviders({
+      system: systemInstruction(restaurantName),
+      prompt,
+      schema: ADVISOR_SCHEMA,
+      maxTokens: 1400,
+    });
+    console.info(`[advisor] Answered using fallback provider: ${fb.provider}`);
+    return fb;
+  }
+  throw geminiErr || new Error('No LLM API keys configured');
+}
+
 async function askAdvisor({ question, history = [], timeframe = '7d' }) {
   const cleanQ = String(question || '').trim();
-  if (!process.env.GEMINI_API_KEY) {
+  if (!hasAnyLlmKey()) {
     const fb = await fallbackAnswer(cleanQ);
     return {
       stub: true,
       mode: 'fallback',
       model: 'rule-based',
-      provider: 'rule-based fallback (no GEMINI_API_KEY)',
+      provider: 'rule-based fallback (no AI API keys configured)',
       ...fb,
       reply: fb.text,
     };
@@ -408,7 +433,7 @@ async function askAdvisor({ question, history = [], timeframe = '7d' }) {
       `ADMIN QUESTION:\n${cleanQ}`,
     ].join('\n\n');
 
-    const { parsed, model } = await callGemini({
+    const { parsed, model, provider } = await callAdvisorLlm({
       prompt,
       restaurantName: settings?.name || 'Bazm Restaurant',
     });
@@ -417,7 +442,7 @@ async function askAdvisor({ question, history = [], timeframe = '7d' }) {
       stub: false,
       mode: 'ai',
       model,
-      provider: `Gemini (${model})`,
+      provider,
       intent: 'ai_advisor',
       text: parsed.reply,
       reply: parsed.reply,
@@ -427,17 +452,65 @@ async function askAdvisor({ question, history = [], timeframe = '7d' }) {
       followUps: Array.isArray(parsed.followUps) ? parsed.followUps.slice(0, 3) : [],
     };
   } catch (err) {
-    console.warn('[advisor] Gemini failed, falling back to rule-based:', err.message);
+    console.warn('[advisor] All AI providers failed, falling back to rule-based:', err.message);
     const fb = await fallbackAnswer(cleanQ);
     return {
       stub: true,
       mode: 'fallback',
       model: 'rule-based',
-      provider: 'rule-based fallback (Gemini unavailable)',
+      provider: 'rule-based fallback (AI providers unavailable)',
       ...fb,
       reply: fb.text,
     };
   }
+}
+
+function buildRuleBasedBriefing(todaySnap, snapshot) {
+  const lowCount = snapshot.inventory.lowStock.length + snapshot.inventory.outOfStock.length;
+  const expCount = snapshot.inventory.expired.length + snapshot.inventory.expiringSoon.length;
+  const summary = [
+    `Today: ${todaySnap.snapshot.sales.orders} order(s), ${rs(todaySnap.snapshot.sales.revenue)} revenue.`,
+    `Last 7 days: ${snapshot.sales.orders} order(s), ${rs(snapshot.sales.revenue)} (${snapshot.sales.revenueChangePct >= 0 ? '+' : ''}${snapshot.sales.revenueChangePct}% vs prior week).`,
+    lowCount ? `${lowCount} ingredient(s) are low or out of stock.` : 'Inventory stock levels look healthy.',
+    expCount ? `${expCount} ingredient(s) are expired or expiring within 7 days.` : null,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const proposedActions = [];
+  for (const ing of [...snapshot.inventory.outOfStock, ...snapshot.inventory.lowStock].slice(0, 2)) {
+    proposedActions.push({
+      type: 'restock_ingredient',
+      targetName: ing.name,
+      label: `Restock "${ing.name}" (+${Math.max(5, Math.ceil((ing.reorderThreshold || 5) * 2))} ${ing.unit})`,
+      reason: `Stock is ${ing.quantity} ${ing.unit} (threshold ${ing.reorderThreshold})`,
+      payload: { addQuantity: Math.max(5, Math.ceil((ing.reorderThreshold || 5) * 2)) },
+    });
+  }
+
+  return {
+    mode: 'fallback',
+    model: 'rule-based',
+    provider: 'rule-based briefing',
+    generatedAt: new Date().toISOString(),
+    reply: summary,
+    highlights: [
+      { label: "Today's Revenue", value: rs(todaySnap.snapshot.sales.revenue), tone: 'good' },
+      {
+        label: '7-Day Trend',
+        value: `${snapshot.sales.revenueChangePct >= 0 ? '+' : ''}${snapshot.sales.revenueChangePct}%`,
+        tone: snapshot.sales.revenueChangePct >= 0 ? 'good' : 'warn',
+      },
+      { label: 'Stock Alerts', value: String(lowCount + expCount), tone: lowCount + expCount > 0 ? 'warn' : 'good' },
+      {
+        label: 'Feedback (7d)',
+        value: snapshot.feedback.averageOverall ? `${snapshot.feedback.averageOverall}/5` : 'No reviews',
+        tone: !snapshot.feedback.averageOverall ? 'neutral' : snapshot.feedback.averageOverall >= 4 ? 'good' : 'warn',
+      },
+    ],
+    proposedActions,
+    followUps: ['Which dishes have the best and worst margins?', 'What are our peak hours this week?', 'Any customer complaints to fix?'],
+  };
 }
 
 async function generateBriefing({ force = false } = {}) {
@@ -456,52 +529,8 @@ async function generateBriefing({ force = false } = {}) {
     last7Days: snapshot,
   };
 
-  if (!process.env.GEMINI_API_KEY) {
-    const lowCount = snapshot.inventory.lowStock.length + snapshot.inventory.outOfStock.length;
-    const expCount = snapshot.inventory.expired.length + snapshot.inventory.expiringSoon.length;
-    const summary = [
-      `Today: ${todaySnap.snapshot.sales.orders} order(s), ${rs(todaySnap.snapshot.sales.revenue)} revenue.`,
-      `Last 7 days: ${snapshot.sales.orders} order(s), ${rs(snapshot.sales.revenue)} (${snapshot.sales.revenueChangePct >= 0 ? '+' : ''}${snapshot.sales.revenueChangePct}% vs prior week).`,
-      lowCount ? `${lowCount} ingredient(s) are low or out of stock.` : 'Inventory stock levels look healthy.',
-      expCount ? `${expCount} ingredient(s) are expired or expiring within 7 days.` : null,
-    ]
-      .filter(Boolean)
-      .join(' ');
-
-    const proposedActions = [];
-    for (const ing of [...snapshot.inventory.outOfStock, ...snapshot.inventory.lowStock].slice(0, 2)) {
-      proposedActions.push({
-        type: 'restock_ingredient',
-        targetName: ing.name,
-        label: `Restock "${ing.name}" (+${Math.max(5, Math.ceil((ing.reorderThreshold || 5) * 2))} ${ing.unit})`,
-        reason: `Stock is ${ing.quantity} ${ing.unit} (threshold ${ing.reorderThreshold})`,
-        payload: { addQuantity: Math.max(5, Math.ceil((ing.reorderThreshold || 5) * 2)) },
-      });
-    }
-
-    const value = {
-      mode: 'fallback',
-      model: 'rule-based',
-      provider: 'rule-based briefing',
-      generatedAt: new Date().toISOString(),
-      reply: summary,
-      highlights: [
-        { label: "Today's Revenue", value: rs(todaySnap.snapshot.sales.revenue), tone: 'good' },
-        {
-          label: '7-Day Trend',
-          value: `${snapshot.sales.revenueChangePct >= 0 ? '+' : ''}${snapshot.sales.revenueChangePct}%`,
-          tone: snapshot.sales.revenueChangePct >= 0 ? 'good' : 'warn',
-        },
-        { label: 'Stock Alerts', value: String(lowCount + expCount), tone: lowCount + expCount > 0 ? 'warn' : 'good' },
-        {
-          label: 'Feedback (7d)',
-          value: snapshot.feedback.averageOverall ? `${snapshot.feedback.averageOverall}/5` : 'No reviews',
-          tone: !snapshot.feedback.averageOverall ? 'neutral' : snapshot.feedback.averageOverall >= 4 ? 'good' : 'warn',
-        },
-      ],
-      proposedActions,
-      followUps: ['Which dishes have the best and worst margins?', 'What are our peak hours this week?', 'Any customer complaints to fix?'],
-    };
+  if (!hasAnyLlmKey()) {
+    const value = buildRuleBasedBriefing(todaySnap, snapshot);
     briefingCache = { at: Date.now(), value };
     return { ...value, cached: false };
   }
@@ -513,7 +542,7 @@ async function generateBriefing({ force = false } = {}) {
       `DATA (JSON, authoritative live restaurant records):\n${JSON.stringify(combined)}`,
     ].join('\n\n');
 
-    const { parsed, model } = await callGemini({
+    const { parsed, model, provider } = await callAdvisorLlm({
       prompt,
       restaurantName: settings?.name || 'Bazm Restaurant',
     });
@@ -521,7 +550,7 @@ async function generateBriefing({ force = false } = {}) {
     const value = {
       mode: 'ai',
       model,
-      provider: `Gemini (${model})`,
+      provider,
       generatedAt: new Date().toISOString(),
       reply: parsed.reply,
       highlights: Array.isArray(parsed.highlights) ? parsed.highlights.slice(0, 4) : [],
@@ -531,14 +560,10 @@ async function generateBriefing({ force = false } = {}) {
     briefingCache = { at: Date.now(), value };
     return { ...value, cached: false };
   } catch (err) {
-    console.warn('[advisor] Briefing Gemini failed, using fallback:', err.message);
-    const savedKey = process.env.GEMINI_API_KEY;
-    process.env.GEMINI_API_KEY = '';
-    try {
-      return await generateBriefing({ force: true });
-    } finally {
-      process.env.GEMINI_API_KEY = savedKey;
-    }
+    console.warn('[advisor] Briefing AI failed, using rule-based fallback:', err.message);
+    const value = buildRuleBasedBriefing(todaySnap, snapshot);
+    briefingCache = { at: Date.now(), value };
+    return { ...value, cached: false };
   }
 }
 
