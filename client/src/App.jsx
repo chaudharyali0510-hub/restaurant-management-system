@@ -9,6 +9,7 @@ import Home from './pages/customer/Home';
 import Checkout from './pages/customer/Checkout';
 import Track from './pages/customer/Track';
 import Feedback from './pages/customer/Feedback';
+import Profile from './pages/customer/Profile';
 import Login from './pages/Login';
 import Dashboard from './pages/admin/Dashboard';
 import ChatWidget from './components/ChatWidget';
@@ -34,6 +35,14 @@ function StaffProtected({ children }) {
   const { token, user } = useAuth();
   if (!token || !user) return <Navigate to="/login" replace />;
   if (user.role === 'customer') return <Navigate to="/" replace />;
+  return children;
+}
+
+function AuthProtected({ children }) {
+  const { token, user } = useAuth();
+  if (!token || !user) {
+    return <Navigate to="/login" state={{ from: '/profile', message: 'Please log in to view your profile.' }} replace />;
+  }
   return children;
 }
 
@@ -137,6 +146,12 @@ export default function App() {
                     <StaffIcon />
                   </Link>
                 )}
+                <Link to="/profile" className="icon-btn sg-white-btn" title={`Profile (${user.name})`} aria-label="Profile">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                    <circle cx="12" cy="7" r="4" />
+                  </svg>
+                </Link>
                 <button className="icon-btn nav-logout" onClick={handleLogout} title={`Log out (${user.name})`} aria-label="Log out">
                   <LogoutIcon />
                 </button>
@@ -154,6 +169,7 @@ export default function App() {
           <Route path="/" element={<Home />} />
           <Route path="/login" element={<Login />} />
           <Route path="/checkout" element={<CustomerProtected><Checkout /></CustomerProtected>} />
+          <Route path="/profile" element={<AuthProtected><Profile /></AuthProtected>} />
           <Route path="/track" element={<Track />} />
           <Route path="/track/:reference" element={<Track />} />
           <Route path="/feedback/:token" element={<Feedback />} />

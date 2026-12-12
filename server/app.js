@@ -44,8 +44,9 @@ app.use('/api', (req, res, next) => {
 // Baseline limiter first, so abusive clients are throttled before any body is parsed.
 app.use('/api', globalLimiter);
 
-// Route-specific 10mb body parser ONLY for category image uploads (rate-limited first); 100kb everywhere else.
+// Route-specific 10mb body parser ONLY for image uploads (rate-limited first); 100kb everywhere else.
 app.use('/api/categories/upload', uploadLimiter, express.json({ limit: '10mb' }));
+app.use('/api/menu/upload', uploadLimiter, express.json({ limit: '10mb' }));
 app.use(express.json({ limit: '100kb' }));
 app.use(sanitizeInput);
 
@@ -53,6 +54,7 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 app.use('/api/auth', require('./routes/auth'));
+app.use('/api/profile', require('./routes/profile'));
 app.use('/api/users', require('./routes/users'));
 app.use('/api/categories', require('./routes/categories'));
 app.use('/api/menu', require('./routes/menu'));

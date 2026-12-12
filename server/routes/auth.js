@@ -1,5 +1,7 @@
+const crypto = require('crypto');
 const router = require('express').Router();
 const jwt = require('jsonwebtoken');
+const { OAuth2Client } = require('google-auth-library');
 const { make: makeLimiter } = require('../middleware/rateLimiters');
 const { audit, hashId } = require('../utils/audit');
 const User = require('../models/User');
@@ -101,6 +103,76 @@ router.post('/login', loginLimiter, async (req, res, next) => {
   }
 });
 
+// Default Google ID-token verifier (overridable in automated tests).
+let googleVerifier = async (idToken, clientId) => {
+  const client = new OAuth2Client(clientId);
+  const ticket = await client.verifyIdToken({ idToken, audience: clientId });
+  return ticket.getPayload();
+};
+
+// Continue with Google (customer sign-in / auto-signup using verified Google ID token).
+router.post('/google', loginLimiter, async (req, res, next) => {
+  try {
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    if (!clientId) throw new HttpError(503, 'Google sign-in is not configured on the server');
+
+    const { credential } = req.body || {};
+    if (typeof credential !== 'string' || !credential.trim()) {
+      throw new HttpError(400, 'Google credential is required');
+    }
+
+    let payload;
+    try {
+      payload = await googleVerifier(credential.trim(), clientId);
+    } catch {
+      audit('auth.google.invalid_token', req, {});
+      throw new HttpError(401, 'Invalid or expired Google sign-in token');
+    }
+
+    const email = typeof payload?.email === 'string' ? payload.email.trim().toLowerCase() : '';
+    const googleId = typeof payload?.sub === 'string' ? payload.sub.trim() : '';
+    if (!email || !googleId || payload.email_verified !== true) {
+      throw new HttpError(401, 'Google account must have a verified email address');
+    }
+
+    let user = await User.findOne({ $or: [{ googleId }, { email }] });
+    let isNewUser = false;
+
+    if (user) {
+      if (!user.isActive) {
+        audit('auth.google.inactive', req, { userId: String(user._id) });
+        throw new HttpError(401, 'Account is disabled');
+      }
+      if (user.role !== 'customer') {
+        audit('auth.google.staff_blocked', req, { userId: String(user._id), role: user.role });
+        throw new HttpError(403, 'Staff accounts must sign in with email and password');
+      }
+      if (!user.googleId) {
+        user.googleId = googleId;
+        await user.save();
+      }
+    } else {
+      const displayName = (typeof payload.name === 'string' && payload.name.trim()) || email.split('@')[0];
+      user = await User.create({
+        name: displayName.slice(0, 80),
+        email,
+        role: 'customer',
+        authProvider: 'google',
+        googleId,
+      });
+      isNewUser = true;
+    }
+
+    clearFailedLogin(email);
+    const token = sign(user);
+    setAuthCookie(res, token);
+    audit(isNewUser ? 'auth.google.signup' : 'auth.google.login', req, { userId: String(user._id), role: user.role });
+    res.status(isNewUser ? 201 : 200).json({ token, user });
+  } catch (e) {
+    next(e);
+  }
+});
+
 // Public customer signup — always assigns role 'customer'.
 router.post('/signup', signupLimiter, async (req, res, next) => {
   try {
@@ -137,6 +209,75 @@ router.post('/register', protect, authorize(), async (req, res, next) => {
   }
 });
 
+// Forgot password: generates a 6-digit one-time reset code (15 min expiry, SHA-256 hashed).
+router.post('/forgot-password', loginLimiter, async (req, res, next) => {
+  try {
+    const { email } = req.body || {};
+    if (typeof email !== 'string' || !email.trim()) {
+      throw new HttpError(400, 'Please enter your email address');
+    }
+    const normalized = email.trim().toLowerCase();
+    const user = await User.findOne({ email: normalized });
+
+    // Always return a generic message to prevent account enumeration.
+    const genericMsg = 'If an active account exists for that email, a 6-digit reset code has been generated.';
+    if (!user || !user.isActive) {
+      return res.json({ message: genericMsg });
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    user.resetCodeHash = crypto.createHash('sha256').update(code).digest('hex');
+    user.resetCodeExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    await user.save();
+
+    audit('auth.password.reset_requested', req, { userId: String(user._id) });
+    if (process.env.NODE_ENV !== 'production') {
+      console.info(`[auth] Password reset code for ${normalized}: ${code}`);
+      return res.json({ message: genericMsg, devResetCode: code });
+    }
+    res.json({ message: genericMsg });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Reset password using email + 6-digit code
+router.post('/reset-password', loginLimiter, async (req, res, next) => {
+  try {
+    const { email, code, newPassword } = req.body || {};
+    if (typeof email !== 'string' || !email.trim()) throw new HttpError(400, 'Email is required');
+    if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) throw new HttpError(400, 'Enter the 6-digit reset code');
+    if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 72) {
+      throw new HttpError(400, 'New password must be between 8 and 72 characters');
+    }
+
+    const normalized = email.trim().toLowerCase();
+    const user = await User.findOne({ email: normalized }).select('+resetCodeHash +resetCodeExpiresAt');
+    if (!user || !user.isActive || !user.resetCodeHash || !user.resetCodeExpiresAt) {
+      throw new HttpError(400, 'Invalid or expired reset code');
+    }
+    if (new Date(user.resetCodeExpiresAt).getTime() < Date.now()) {
+      throw new HttpError(400, 'Reset code has expired. Please request a new one.');
+    }
+
+    const expected = Buffer.from(user.resetCodeHash, 'hex');
+    const provided = crypto.createHash('sha256').update(code.trim()).digest();
+    if (expected.length !== provided.length || !crypto.timingSafeEqual(expected, provided)) {
+      throw new HttpError(400, 'Invalid or expired reset code');
+    }
+
+    user.password = newPassword;
+    user.resetCodeHash = null;
+    user.resetCodeExpiresAt = null;
+    await user.save(); // auto-hashes password & increments tokenVersion
+    clearFailedLogin(normalized);
+    audit('auth.password.reset_completed', req, { userId: String(user._id) });
+    res.json({ message: 'Password has been reset. You can now log in with your new password.' });
+  } catch (e) {
+    next(e);
+  }
+});
+
 // Server-side logout: revokes all active tokens for this user and clears the HttpOnly cookie.
 router.post('/logout', protect, async (req, res, next) => {
   try {
@@ -159,3 +300,4 @@ router.get('/me', protect, (req, res) => res.json(req.user));
 
 module.exports = router;
 module.exports._clearFailedAttempts = () => failedAttempts.clear();
+module.exports._setGoogleVerifier = (fn) => { googleVerifier = fn; };

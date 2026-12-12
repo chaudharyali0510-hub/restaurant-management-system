@@ -47,22 +47,36 @@ export function AuthProvider({ children }) {
     return saveSession(data);
   }, [saveSession]);
 
+  const loginWithGoogle = useCallback(async (credential) => {
+    const data = await api('/auth/google', { method: 'POST', body: { credential } });
+    return saveSession(data);
+  }, [saveSession]);
+
+  const updateUser = useCallback((nextUser) => {
+    localStorage.setItem('user', JSON.stringify(nextUser));
+    setUser(nextUser);
+  }, []);
+
+  const clearLocalSession = useCallback(() => {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    setUser(null);
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await api('/auth/logout', { method: 'POST' });
     } catch {
       // ignore if session already expired
     }
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
-    setUser(null);
-  }, []);
+    clearLocalSession();
+  }, [clearLocalSession]);
 
   // Expose a sentinel 'cookie' value as `token` when authenticated so existing truthy checks keep working.
   const token = user ? 'cookie' : null;
 
   return (
-    <AuthContext.Provider value={{ token, user, loading, login, signup, logout }}>
+    <AuthContext.Provider value={{ token, user, loading, login, signup, loginWithGoogle, logout, updateUser, clearLocalSession }}>
       {children}
     </AuthContext.Provider>
   );

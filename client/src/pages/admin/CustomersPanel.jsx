@@ -22,7 +22,15 @@ export default function CustomersPanel() {
       </form>
       {list.map((c) => (
         <div className="panel row" key={c._id}>
-          <span><strong>{c.name || '(no name)'}</strong> · {c.phone} · {c.orders} orders · Rs. {c.totalSpent}</span>
+          <span>
+            <strong>{c.name || '(no name)'}</strong>
+            {c.accountStatus === 'deactivated' && (
+              <span className="badge" style={{ marginLeft: 8, background: '#fef3c7', color: '#92400e' }}>
+                Deactivated
+              </span>
+            )}
+            {' · '}{c.phone} · {c.orders} orders · Rs. {c.totalSpent}
+          </span>
           <button className="sm" onClick={() => view(c._id)}>History</button>
         </div>
       ))}

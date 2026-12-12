@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const Customer = require('../models/Customer');
 const Order = require('../models/Order');
+const User = require('../models/User');
 const { protect, authorize } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
 
@@ -8,12 +9,27 @@ router.use(protect, authorize('manager', 'cashier'));
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 async function withStats(customers) {
-  const stats = await Order.aggregate([
-    { $match: { 'customer.phone': { $in: customers.map((c) => c.phone) }, status: { $ne: 'cancelled' } } },
-    { $group: { _id: '$customer.phone', orders: { $sum: 1 }, totalSpent: { $sum: '$total' }, lastOrderAt: { $max: '$createdAt' } } },
+  const phones = customers.map((c) => c.phone);
+  const [stats, users] = await Promise.all([
+    Order.aggregate([
+      { $match: { 'customer.phone': { $in: phones }, status: { $ne: 'cancelled' } } },
+      { $group: { _id: '$customer.phone', orders: { $sum: 1 }, totalSpent: { $sum: '$total' }, lastOrderAt: { $max: '$createdAt' } } },
+    ]),
+    User.find({ phone: { $in: phones }, role: 'customer' }).select('phone isActive deactivatedAt email'),
   ]);
   const by = Object.fromEntries(stats.map((s) => [s._id, s]));
-  return customers.map((c) => ({ ...c.toObject(), orders: by[c.phone]?.orders || 0, totalSpent: by[c.phone]?.totalSpent || 0, lastOrderAt: by[c.phone]?.lastOrderAt || null }));
+  const userByPhone = Object.fromEntries(users.map((u) => [u.phone, u]));
+  return customers.map((c) => {
+    const linked = userByPhone[c.phone];
+    return {
+      ...c.toObject(),
+      orders: by[c.phone]?.orders || 0,
+      totalSpent: by[c.phone]?.totalSpent || 0,
+      lastOrderAt: by[c.phone]?.lastOrderAt || null,
+      accountStatus: linked ? (linked.isActive ? 'active' : 'deactivated') : 'guest',
+      deactivatedAt: linked && !linked.isActive ? linked.deactivatedAt : null,
+    };
+  });
 }
 
 router.get('/', async (req, res, next) => {

@@ -8,6 +8,7 @@ export default function Checkout() {
   const { items, setQty, remove, clear, subtotal } = useCart();
   const { token, user } = useAuth();
   const [settings, setSettings] = useState(null);
+  const [savedAddresses, setSavedAddresses] = useState([]);
   const [form, setForm] = useState({
     name: user?.name || '',
     phone: user?.phone || '',
@@ -25,6 +26,20 @@ export default function Checkout() {
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
     api('/settings').then(setSettings).catch(() => {});
+    api('/profile')
+      .then((p) => {
+        const list = p?.savedAddresses || [];
+        setSavedAddresses(list);
+        const def = list.find((a) => a.isDefault) || list[0];
+        if (def) {
+          setForm((prev) => ({
+            ...prev,
+            address: prev.address || def.address,
+            phone: prev.phone || def.phone || p.phone || '',
+          }));
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const fee = form.orderType === 'delivery' && settings ? settings.deliveryFee || 0 : 0;
@@ -146,7 +161,28 @@ export default function Checkout() {
             {(!settings || settings.services.delivery) && <option value="delivery">Delivery</option>}
           </select>
         </label>
-        {form.orderType === 'delivery' && <label>Address<input required value={form.address} onChange={set('address')} /></label>}
+        {form.orderType === 'delivery' && (
+          <div>
+            {savedAddresses.length > 0 && (
+              <div style={{ marginBottom: 8 }}>
+                <span className="muted" style={{ fontSize: '0.8rem', display: 'block', marginBottom: 4 }}>Saved addresses:</span>
+                <div className="chips" style={{ marginTop: 0 }}>
+                  {savedAddresses.map((a) => (
+                    <button
+                      type="button"
+                      key={a._id}
+                      className={form.address === a.address ? 'chip on' : 'chip'}
+                      onClick={() => setForm((f) => ({ ...f, address: a.address, ...(a.phone && !f.phone ? { phone: a.phone } : {}) }))}
+                    >
+                      {a.label}{a.isDefault ? ' ★' : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <label>Address<input required value={form.address} onChange={set('address')} /></label>
+          </div>
+        )}
 
         <div style={{ marginBottom: 14 }}>
           <label style={{ marginBottom: 6 }}>Payment Method</label>

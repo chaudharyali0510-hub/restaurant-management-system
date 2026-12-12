@@ -1,9 +1,32 @@
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const sharp = require('sharp');
 const mongoose = require('mongoose');
 const router = require('express').Router();
 const MenuItem = require('../models/MenuItem');
 const { protect, authorize } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
 const { publicReadLimiter } = require('../middleware/rateLimiters');
+
+const UPLOAD_DIR = path.join(__dirname, '..', 'uploads', 'menu');
+
+function hasValidImageMagicBytes(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return false;
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return true;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) return true;
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return true;
+  return false;
+}
+
+function cleanupUpload(urlPath) {
+  if (typeof urlPath !== 'string' || !urlPath.startsWith('/uploads/menu/')) return;
+  const base = path.basename(urlPath);
+  const full = path.resolve(UPLOAD_DIR, base);
+  if (!full.startsWith(path.resolve(UPLOAD_DIR) + path.sep)) return;
+  fs.promises.unlink(full).catch(() => {});
+}
 
 const FIELDS = ['name', 'description', 'price', 'calories', 'image', 'category', 'isAvailable', 'ingredients', 'portions', 'addons'];
 const pick = (b) => {
@@ -67,6 +90,39 @@ router.get('/', publicReadLimiter, async (req, res, next) => {
   }
 });
 
+// Upload a dish photo: validates magic bytes, re-encodes via Sharp (strips EXIF), saves as WebP.
+router.post('/upload', staff, async (req, res, next) => {
+  try {
+    const { dataUrl } = req.body;
+    if (typeof dataUrl !== 'string') throw new HttpError(400, 'Image dataUrl is required');
+    const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp|gif);base64,(.+)$/i);
+    if (!match) throw new HttpError(400, 'Only PNG, JPG, WEBP, or GIF images are supported');
+    const rawBuf = Buffer.from(match[2], 'base64');
+    if (rawBuf.length > 5 * 1024 * 1024) throw new HttpError(400, 'Image must be under 5 MB');
+    if (!hasValidImageMagicBytes(rawBuf)) {
+      throw new HttpError(400, 'Invalid image file content (magic byte check failed)');
+    }
+
+    let safeBuf;
+    try {
+      safeBuf = await sharp(rawBuf, { limitInputPixels: 25_000_000 })
+        .rotate()
+        .resize({ width: 1200, withoutEnlargement: true })
+        .webp({ quality: 86 })
+        .toBuffer();
+    } catch {
+      throw new HttpError(400, 'Corrupted or unsupported image content');
+    }
+
+    fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+    const filename = `dish-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.webp`;
+    fs.writeFileSync(path.join(UPLOAD_DIR, filename), safeBuf);
+    res.status(201).json({ url: `/uploads/menu/${filename}` });
+  } catch (e) {
+    next(e);
+  }
+});
+
 router.post('/', staff, async (req, res, next) => {
   try {
     res.status(201).json(await MenuItem.create(pick(req.body)));
@@ -77,8 +133,13 @@ router.post('/', staff, async (req, res, next) => {
 
 router.put('/:id', staff, async (req, res, next) => {
   try {
+    const prev = await MenuItem.findById(req.params.id);
+    if (!prev) throw new HttpError(404, 'Item not found');
+    const prevImage = prev.image;
     const item = await MenuItem.findByIdAndUpdate(req.params.id, pick(req.body), { returnDocument: 'after', runValidators: true });
-    if (!item) throw new HttpError(404, 'Item not found');
+    if (prevImage && req.body.image !== undefined && prevImage !== item.image) {
+      cleanupUpload(prevImage);
+    }
     res.json(item);
   } catch (e) {
     next(e);
@@ -101,6 +162,7 @@ router.delete('/:id', staff, async (req, res, next) => {
   try {
     const item = await MenuItem.findByIdAndDelete(req.params.id);
     if (!item) throw new HttpError(404, 'Item not found');
+    if (item.image) cleanupUpload(item.image);
     res.json({ message: 'Deleted' });
   } catch (e) {
     next(e);

@@ -65,6 +65,7 @@ export default function Dashboard() {
 
   const [tab, setTab] = useState(tabs[0]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarPinned, setSidebarPinned] = useState(false);
   const [badges, setBadges] = useState({ Inventory: 0, Staff: 0, Riders: 0 });
 
   const refreshBadges = useCallback(async () => {
@@ -108,12 +109,24 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="staff-shell">
+    <div className={sidebarPinned ? 'staff-shell sidebar-pinned' : 'staff-shell'}>
       {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
 
-      <aside className={sidebarOpen ? 'staff-sidebar open' : 'staff-sidebar'}>
+      <aside className={`staff-sidebar${sidebarOpen ? ' open' : ''}${sidebarPinned ? ' pinned' : ''}`}>
+        <button
+          type="button"
+          className="sidebar-pin-btn"
+          onClick={() => setSidebarPinned((p) => !p)}
+          title={sidebarPinned ? 'Collapse sidebar' : 'Pin sidebar open'}
+          aria-label={sidebarPinned ? 'Collapse sidebar' : 'Pin sidebar open'}
+        >
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <polyline points="9 18 15 12 9 6" />
+          </svg>
+        </button>
+
         <Link to="/" className="sidebar-brand" title="Back to storefront">
-          <div className="sidebar-arch" />
+          <span className="sidebar-brand-badge">بزم</span>
           <div className="sidebar-brand-text">
             <span>Bazm</span>
             <span className="urdu">بزم</span>
@@ -130,6 +143,7 @@ export default function Dashboard() {
                   <button
                     key={t}
                     type="button"
+                    title={t}
                     className={t === tab ? 'sidebar-item active' : 'sidebar-item'}
                     onClick={() => selectTab(t)}
                   >
@@ -144,7 +158,23 @@ export default function Dashboard() {
         </nav>
 
         <div className="sidebar-footer">
-          <div className="sidebar-tagline">Good Food<br />Good Mood</div>
+          <Link to="/profile" className="sidebar-user-chip" title={`My Profile & Password (${user.name})`}>
+            <span className="sidebar-user-avatar">{initialsOf(user.name)}</span>
+            <div className="sidebar-user-meta">
+              <span className="sidebar-user-name">{user.name}</span>
+              <span className="sidebar-user-role">{role}</span>
+            </div>
+          </Link>
+          <button
+            type="button"
+            className="sidebar-item sidebar-logout-btn"
+            onClick={logout}
+            title="Log out"
+            aria-label="Log out"
+          >
+            <span className="sidebar-icon"><LogoutIcon /></span>
+            <span className="sidebar-label">Log out</span>
+          </button>
         </div>
       </aside>
 
@@ -177,11 +207,11 @@ export default function Dashboard() {
               {totalAlerts > 0 && <span className="topbar-dot" />}
             </button>
 
-            <div className="topbar-user">
+            <Link to="/profile" className="topbar-user" title="My Profile & Password" style={{ textDecoration: 'none' }}>
               <span className="topbar-avatar">{initialsOf(user.name)}</span>
               <span className="topbar-name">{user.name}</span>
               <span className="topbar-role">{role}</span>
-            </div>
+            </Link>
 
             <button
               type="button"
@@ -196,7 +226,7 @@ export default function Dashboard() {
         </header>
 
         <div className="staff-content">
-          {tab !== 'Orders' && (
+          {tab !== 'Orders' && tab !== 'Menu' && (
             <div className="page-head">
               <div>
                 <h1 className="page-title">{meta.title}</h1>
