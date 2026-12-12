@@ -303,7 +303,7 @@ export default function Home() {
                 <article
                   className={outOfStock ? 'sg-dish-card is-out' : 'sg-dish-card'}
                   key={i._id}
-                  onClick={() => !isStaff && !outOfStock && handleAdd(i)}
+                  onClick={() => setCustomizing(i)}
                 >
                   <div className="sg-dish-info">
                     <h3>{i.name}</h3>
@@ -364,9 +364,20 @@ export default function Home() {
       {customizing && (
         <CustomizeModal
           item={customizing}
+          disabled={isStaff || customizing.inStock === false}
+          disabledLabel={isStaff ? 'Staff preview' : 'Out of Stock'}
+          actionLabel={token ? 'Add to bag' : 'Sign in to add'}
           onClose={() => setCustomizing(null)}
           onConfirm={(opts) => {
-            add(customizing, opts);
+            if (!token) {
+              setCustomizing(null);
+              nav('/login', { state: { from: '/', message: 'Please log in or create an account before adding items to your cart.' } });
+              return;
+            }
+            const qty = Math.max(1, Number(opts?.quantity) || 1);
+            for (let k = 0; k < qty; k++) {
+              add(customizing, opts);
+            }
             setCustomizing(null);
           }}
         />

@@ -5790,3 +5790,251 @@ label,
     align-items: flex-start;
   }
 }
+
+
+/* Show / Hide Password toggle inside password input */
+.pw-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.pw-input-wrap input {
+  width: 100%;
+  padding-right: 42px !important;
+  margin-bottom: 0 !important;
+}
+
+.pw-toggle-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  border: none !important;
+  background: transparent !important;
+  color: #6b7280 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  padding: 0 !important;
+  margin: 0 !important;
+  cursor: pointer;
+  box-shadow: none !important;
+}
+
+.pw-toggle-btn:hover {
+  color: #111827 !important;
+  background: rgba(0, 0, 0, 0.05) !important;
+}
+
+
+/* =========================================================================
+   Storefront Two-Column Dish Detail Modal (Image Left, Info & Add Right)
+   ========================================================================= */
+.dish-modal {
+  position: relative;
+  width: 100%;
+  max-width: 780px;
+  max-height: 90vh;
+  background: #ffffff;
+  border-radius: 18px;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 44% 56%;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
+}
+
+.dish-modal-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.08) !important;
+  background: rgba(255, 255, 255, 0.92) !important;
+  color: #1f2937 !important;
+  font-size: 1.35rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 5;
+  padding: 0 !important;
+  margin: 0 !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12) !important;
+}
+
+.dish-modal-close:hover {
+  background: #ffffff !important;
+  color: #111827 !important;
+}
+
+.dish-modal-media {
+  position: relative;
+  background: #f3eee4;
+  min-height: 320px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.dish-modal-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.dish-modal-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: #7c6f5b;
+}
+
+.dish-modal-placeholder span {
+  font-size: 2.6rem;
+  font-weight: 700;
+}
+
+.dish-modal-cat {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  background: rgba(20, 83, 45, 0.9);
+  color: #ffffff;
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 4px 11px;
+  border-radius: 999px;
+}
+
+.dish-modal-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 90vh;
+}
+
+.dish-modal-scroll {
+  padding: 24px 24px 16px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.dish-modal-title {
+  margin: 0 28px 8px 0;
+  font-size: 1.4rem;
+  line-height: 1.25;
+  color: #111827;
+}
+
+.dish-modal-price-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.dish-modal-price {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #14532d;
+}
+
+.dish-modal-kcal {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #92400e;
+  background: #fef3c7;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.dish-modal-desc {
+  margin: 0 0 16px;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: #4b5563;
+}
+
+.dish-modal-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 24px;
+  border-top: 1px solid #f1f5f9;
+  background: #fafafa;
+}
+
+.dish-modal-qty {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #d1d5db;
+  border-radius: 10px;
+  background: #ffffff;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.dish-modal-qty button {
+  width: 34px;
+  height: 40px;
+  border: none !important;
+  background: transparent !important;
+  color: #111827 !important;
+  font-size: 1.15rem;
+  font-weight: 700;
+  padding: 0 !important;
+  margin: 0 !important;
+  cursor: pointer;
+  box-shadow: none !important;
+}
+
+.dish-modal-qty button:hover:not(:disabled) {
+  background: #f3f4f6 !important;
+}
+
+.dish-modal-qty span {
+  min-width: 28px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.dish-modal-cta {
+  flex: 1;
+  height: 42px;
+  border-radius: 10px !important;
+  font-weight: 700 !important;
+  margin: 0 !important;
+}
+
+@media (max-width: 680px) {
+  .dish-modal {
+    grid-template-columns: 1fr;
+    max-height: 92dvh;
+    border-radius: 16px;
+  }
+  .dish-modal-media {
+    min-height: 190px;
+    max-height: 220px;
+  }
+  .dish-modal-body {
+    max-height: calc(92dvh - 190px);
+  }
+  .dish-modal-scroll {
+    padding: 16px;
+  }
+  .dish-modal-foot {
+    padding: 12px 16px;
+  }
+}
