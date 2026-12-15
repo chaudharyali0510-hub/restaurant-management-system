@@ -15,8 +15,12 @@ const { upsertCustomer } = require('../utils/services');
 const { emitOrderEvent } = require('./realtime');
 const { notifyOrder } = require('../integrations/n8n/notify');
 const { chat: customerChat } = require('./chatbot');
+const { wantsHumanAgent } = require('./chatwoot');
 const { hasAnyLlmKey, hasFallbackKey, callFallbackProviders } = require('./llmFallback');
 const { generateOrderBillPdf } = require('./billPdf');
+
+const MANAGEMENT_HANDOFF_RE = /\b(manager|management|owner|supervisor|complaint|complain|refund|wrong\s*order|missing\s*item|speak\s*to\s*(someone|staff|human|agent|manager)|talk\s*to\s*(someone|staff|human|agent|manager)|connect\s*me|real\s*person|live\s*agent|customer\s*support|banda|insaan|malik)\b/i;
+const RESUME_BOT_RE = /^(bot|resume\s*bot|start\s*bot)$/i;
 
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const GEMINI_API_REVISION = '2026-05-20';
@@ -29,6 +33,9 @@ const DEDUP_TTL_MS = 5 * 60 * 1000;
 const sessions = new Map(); // sessionKey -> { state, items, orderType, address, name, phone, updatedAt }
 const seenMessageIds = new Map(); // messageId -> timestamp
 const chatLocks = new Map(); // sessionKey -> Promise tail
+const phoneToChatId = new Map(); // normalized phone -> latest WAHA chatId (handles @lid and @c.us)
+const mirroredBotMsgIds = new Map(); // chatwoot message id -> timestamp (prevents webhook echo loops)
+const mirroredBotSignatures = new Map(); // `${phone}|${text}` -> timestamp (race-safe loop guard)
 
 function isDuplicateMessage(messageId) {
   if (!messageId) return false;
@@ -494,7 +501,7 @@ async function sendBillPdfViaWaha({ chatId, order, settings }) {
 }
 
 // Optional: mirror WhatsApp message + reply into Chatwoot API Inbox (non-blocking)
-async function mirrorToChatwoot({ phone, name, incomingText, replyText }) {
+async function mirrorToChatwoot({ phone, name, incomingText, replyText, handoff = false }) {
   const baseUrl = String(process.env.CHATWOOT_BASE_URL || 'http://localhost:3001').replace(/\/+$/, '');
   const apiToken = process.env.CHATWOOT_API_TOKEN;
   const inboxId = Number(process.env.CHATWOOT_WHATSAPP_INBOX_ID);
@@ -536,17 +543,44 @@ async function mirrorToChatwoot({ phone, name, incomingText, replyText }) {
     }
     if (!conv?.id) return false;
 
-    // 3. Post incoming customer message + outgoing bot reply
+    // 3. Post incoming customer message + outgoing bot reply (if any)
     await fetch(`${baseUrl}/api/v1/accounts/${accountId}/conversations/${conv.id}/messages`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ content: incomingText, message_type: 'incoming', private: false }),
     });
-    await fetch(`${baseUrl}/api/v1/accounts/${accountId}/conversations/${conv.id}/messages`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ content: replyText, message_type: 'outgoing', private: false }),
-    });
+    if (replyText) {
+      const sig = `${phone}|${replyText.trim()}`;
+      mirroredBotSignatures.set(sig, Date.now());
+      const outRes = await fetch(`${baseUrl}/api/v1/accounts/${accountId}/conversations/${conv.id}/messages`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          content: replyText,
+          message_type: 'outgoing',
+          private: false,
+          content_attributes: { from_bazm_bot: true },
+        }),
+      });
+      const outData = await outRes.json().catch(() => ({}));
+      if (outData?.id) mirroredBotMsgIds.set(String(outData.id), Date.now());
+    }
+    if (handoff) {
+      await fetch(`${baseUrl}/api/v1/accounts/${accountId}/conversations/${conv.id}/messages`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          content: 'Management / human handoff requested on WhatsApp. Automated bot is paused for this chat.',
+          message_type: 'outgoing',
+          private: true,
+        }),
+      });
+      await fetch(`${baseUrl}/api/v1/accounts/${accountId}/conversations/${conv.id}/toggle_status`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ status: 'open' }),
+      });
+    }
     return true;
   } catch (err) {
     console.warn('[whatsapp] Chatwoot mirror failed:', err.message);
@@ -558,6 +592,7 @@ async function handleWhatsAppMessage({ chatId, from, senderName, text, messageId
   const resolved = await resolveWahaContact(chatId, from, senderName);
   const phone = resolved.phone;
   const sessionKey = String(chatId || phone || '').trim();
+  if (phone && chatId) phoneToChatId.set(phone, String(chatId));
   const cleanText = String(text || '').trim();
   if (!phone || !cleanText) {
     return { reply: 'Please send a valid message.', state: 'idle' };
@@ -579,11 +614,35 @@ async function handleWhatsAppMessage({ chatId, from, senderName, text, messageId
     let session = getSession(sessionKey);
     let reply = '';
     let placedOrder = null;
+    let handoffTriggered = false;
 
     // Update session phone/name if newly resolved from WAHA
     if (session) {
       session.phone = phone;
       if (resolved.name) session.name = resolved.name;
+    }
+
+    // If chat is currently handed over to management/human, keep bot silent (still mirror to Chatwoot)
+    // unless the customer explicitly replies "BOT" to resume automated ordering.
+    if (session?.state === 'human_handoff') {
+      if (RESUME_BOT_RE.test(cleanText)) {
+        clearSession(sessionKey);
+        const resumedReply = 'Automated ordering assistant is back! How can I help you today?';
+        mirrorToChatwoot({ phone, name, incomingText: cleanText, replyText: resumedReply, handoff: false }).catch(() => {});
+        return { reply: resumedReply, state: 'idle' };
+      }
+      mirrorToChatwoot({ phone, name, incomingText: cleanText, replyText: '', handoff: false }).catch(() => {});
+      return { reply: '', state: 'human_handoff', handedOff: true };
+    }
+
+    // Management / human handoff -> pause bot and hand over to management in this chat & Chatwoot
+    if (wantsHumanAgent(cleanText) || MANAGEMENT_HANDOFF_RE.test(cleanText)) {
+      setSession(sessionKey, { state: 'human_handoff', phone, name, items: [], orderType: null, address: '' });
+      handoffTriggered = true;
+      reply =
+        "I'm handing this conversation over to our management team right now. A team member will reply to you directly in this chat shortly.\n\n(If you want to return to the automated ordering assistant later, reply *BOT*.)";
+      mirrorToChatwoot({ phone, name, incomingText: cleanText, replyText: reply, handoff: true }).catch(() => {});
+      return { reply, state: 'human_handoff', handedOff: true };
     }
 
     // Fast-path unambiguous single-step responses so confirmations are instant
@@ -789,7 +848,7 @@ async function handleWhatsAppMessage({ chatId, from, senderName, text, messageId
     }
 
     // Mirror to Chatwoot WhatsApp inbox in the background if configured
-    mirrorToChatwoot({ phone, name, incomingText: cleanText, replyText: reply }).catch(() => {});
+    mirrorToChatwoot({ phone, name, incomingText: cleanText, replyText: reply, handoff: handoffTriggered }).catch(() => {});
 
     const current = getSession(sessionKey);
     return {
@@ -804,10 +863,85 @@ async function handleWhatsAppMessage({ chatId, from, senderName, text, messageId
   });
 }
 
+// Send a plain text message to WhatsApp via WAHA (used when human agent replies in Chatwoot)
+async function sendTextViaWaha({ chatId, text }) {
+  if (!chatId || !text || process.env.WHATSAPP_DISABLE_WAHA_LOOKUP === '1') return false;
+  const wahaBase = String(process.env.WAHA_BASE_URL || 'http://localhost:3002').replace(/\/+$/, '');
+  const wahaKey = process.env.WAHA_API_KEY || 'bazm-waha-local-key';
+  const wahaSession = process.env.WAHA_SESSION || 'default';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetch(`${wahaBase}/api/sendText`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', 'X-Api-Key': wahaKey },
+      body: JSON.stringify({ session: wahaSession, chatId, text }),
+    });
+    if (!res.ok) {
+      console.warn(`[whatsapp] sendText HTTP ${res.status}`);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('[whatsapp] sendText failed:', err.message);
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Handle outgoing human-agent reply from Chatwoot Bazm WhatsApp API Inbox -> forward to WAHA
+async function handleChatwootOutbound(payload) {
+  if (!payload || payload.event !== 'message_created') return { handled: false, reason: 'not_message_created' };
+  const isOutgoing = payload.message_type === 'outgoing' || payload.message_type === 1;
+  if (!isOutgoing || payload.private) return { handled: false, reason: 'not_public_outgoing' };
+  if (payload.content_attributes?.from_bazm_bot) return { handled: false, reason: 'bot_echo_attr' };
+
+  const msgId = payload.id ? String(payload.id) : '';
+  if (msgId && mirroredBotMsgIds.has(msgId)) return { handled: false, reason: 'bot_echo_id' };
+
+  const text = String(payload.content || '').trim();
+  if (!text) return { handled: false, reason: 'empty_content' };
+
+  const rawPhone =
+    payload.conversation?.meta?.sender?.phone_number ||
+    payload.conversation?.contact_inbox?.source_id?.replace(/^wa-/, '') ||
+    '';
+  const phone = normalizePhone(rawPhone);
+  if (!phone) return { handled: false, reason: 'no_phone' };
+
+  // Race-safe echo guard in case webhook arrives before POST /messages response returned msgId
+  const sig = `${phone}|${text}`;
+  const sigAt = mirroredBotSignatures.get(sig);
+  if (sigAt && Date.now() - sigAt < 30000) {
+    mirroredBotSignatures.delete(sig);
+    return { handled: false, reason: 'bot_echo_sig' };
+  }
+
+  const chatId = phoneToChatId.get(phone) || `${phone.replace(/[^\d]/g, '')}@c.us`;
+  const sent = await sendTextViaWaha({ chatId, text });
+  if (sent) {
+    // Pause automated bot for this chat while the human agent is actively replying
+    const existing = getSession(chatId);
+    setSession(chatId, {
+      state: 'human_handoff',
+      phone,
+      name: existing?.name || payload.conversation?.meta?.sender?.name || '',
+      items: [],
+      orderType: null,
+      address: '',
+    });
+  }
+  return { handled: sent, chatId, phone };
+}
+
 module.exports = {
   handleWhatsAppMessage,
+  handleChatwootOutbound,
   extractOrderItems,
   normalizePhone,
   sendBillPdfViaWaha,
+  sendTextViaWaha,
   _internal: { sessions, clearSession },
 };

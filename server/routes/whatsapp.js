@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const router = require('express').Router();
 const { HttpError } = require('../middleware/error');
 const { chatwootLimiter } = require('../middleware/rateLimiters');
-const { handleWhatsAppMessage } = require('../services/whatsappOrder');
+const { handleWhatsAppMessage, handleChatwootOutbound } = require('../services/whatsappOrder');
 
 function verifySecret(provided, expected = process.env.WHATSAPP_WEBHOOK_SECRET) {
   if (typeof provided !== 'string' || typeof expected !== 'string' || !provided || !expected) return false;
@@ -57,6 +57,23 @@ router.post('/message', chatwootLimiter, async (req, res, next) => {
       messageId,
     });
     res.json({ ok: true, chatId, ...result });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Called by Chatwoot's "Bazm WhatsApp" API Inbox webhook when a human agent replies in Chatwoot.
+router.post('/chatwoot-outbound', chatwootLimiter, async (req, res, next) => {
+  try {
+    if (!process.env.WHATSAPP_WEBHOOK_SECRET) {
+      throw new HttpError(503, 'WhatsApp automation secret is not configured');
+    }
+    const provided = req.get('x-whatsapp-secret') || (typeof req.query.token === 'string' ? req.query.token : '');
+    if (!verifySecret(provided)) {
+      throw new HttpError(401, 'Invalid WhatsApp webhook secret');
+    }
+    const result = await handleChatwootOutbound(req.body);
+    res.json({ ok: true, ...result });
   } catch (e) {
     next(e);
   }
