@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
+import { getSocket } from '../../services/socket';
 import { useAuth } from '../../context/AuthContext';
 
 const fmtRs = (n) => `Rs. ${Math.round(Number(n) || 0).toLocaleString('en-PK')}`;
@@ -66,6 +67,10 @@ export default function Profile() {
 
   useEffect(() => {
     loadAll();
+    const socket = getSocket();
+    const refreshOrders = () => api('/profile/orders').then((o) => setOrders(o || [])).catch(() => {});
+    socket.on('orders:changed', refreshOrders);
+    return () => socket.off('orders:changed', refreshOrders);
   }, [loadAll]);
 
   const flashSuccess = (msg) => {

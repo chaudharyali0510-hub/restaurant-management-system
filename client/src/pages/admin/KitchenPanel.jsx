@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '../../services/api';
+import { getSocket } from '../../services/socket';
 import { useAuth } from '../../context/AuthContext';
 
 const COLS = [
@@ -15,7 +16,16 @@ export default function KitchenPanel() {
   const [error, setError] = useState('');
 
   const load = useCallback(() => api('/kitchen/orders', { token }).then(setOrders).catch((e) => setError(e.message)), [token]);
-  useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, [load]);
+  useEffect(() => {
+    load();
+    const socket = getSocket();
+    socket.on('orders:changed', load);
+    const t = setInterval(load, 30000);
+    return () => {
+      socket.off('orders:changed', load);
+      clearInterval(t);
+    };
+  }, [load]);
 
   const move = async (id, status) => {
     setError('');

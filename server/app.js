@@ -71,6 +71,7 @@ app.use('/api/riders', require('./routes/riders'));
 app.use('/api/feedback', require('./routes/feedback'));
 app.use('/api/chat', require('./routes/chat'));
 app.use('/api/chatwoot', require('./routes/chatwoot'));
+app.use('/api/whatsapp', require('./routes/whatsapp'));
 
 app.use(notFound);
 app.use(errorHandler);

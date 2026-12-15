@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '../../services/api';
+import { getSocket } from '../../services/socket';
 import { useAuth } from '../../context/AuthContext';
 
 const COLORS = { available: '#2e7d32', occupied: '#b00020', reserved: '#e68a00' };
@@ -12,7 +13,18 @@ export default function TablesPanel() {
   const canManage = ['admin', 'manager'].includes(user.role);
 
   const load = useCallback(() => api('/tables', { token }).then(setTables).catch((e) => setError(e.message)), [token]);
-  useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, [load]);
+  useEffect(() => {
+    load();
+    const socket = getSocket();
+    socket.on('tables:changed', load);
+    socket.on('orders:changed', load);
+    const t = setInterval(load, 30000);
+    return () => {
+      socket.off('tables:changed', load);
+      socket.off('orders:changed', load);
+      clearInterval(t);
+    };
+  }, [load]);
   const run = async (fn) => { setError(''); try { await fn(); await load(); } catch (e) { setError(e.message); } };
 
   return (

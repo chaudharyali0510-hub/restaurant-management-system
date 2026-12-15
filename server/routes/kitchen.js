@@ -3,6 +3,7 @@ const Order = require('../models/Order');
 const { protect, authorize } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
 const { deductStock } = require('../utils/services');
+const { emitOrderEvent } = require('../services/realtime');
 
 router.use(protect, authorize('manager', 'kitchen'));
 
@@ -44,6 +45,7 @@ router.patch('/orders/:id/status', async (req, res, next) => {
     o.status = req.body.status;
     await o.save();
     if (o.status === 'preparing') await deductStock(o);
+    emitOrderEvent('kitchen_status', o);
     res.json({ _id: o._id, reference: o.reference, status: o.status });
   } catch (e) {
     next(e);

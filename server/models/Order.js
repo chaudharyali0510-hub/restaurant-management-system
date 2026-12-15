@@ -6,6 +6,7 @@ const orderSchema = new mongoose.Schema(
   {
     reference: { type: String, unique: true, index: true },
     source: { type: String, enum: ['website', 'pos', 'whatsapp'], default: 'website' },
+    whatsappChatId: { type: String, trim: true },
     orderType: { type: String, enum: ['pickup', 'delivery', 'dine-in', 'takeaway'], required: true },
     customer: {
       name: { type: String, trim: true, required: function () { return this.source === 'website'; } },

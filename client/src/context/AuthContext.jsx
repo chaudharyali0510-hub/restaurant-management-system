@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { api } from '../services/api';
+import { reconnectSocket } from '../services/socket';
 
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
@@ -34,6 +35,7 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('token');
     localStorage.setItem('user', JSON.stringify(data.user));
     setUser(data.user);
+    reconnectSocket();
     return data.user;
   }, []);
 
@@ -67,6 +69,7 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     setUser(null);
+    reconnectSocket();
   }, []);
 
   const logout = useCallback(async () => {

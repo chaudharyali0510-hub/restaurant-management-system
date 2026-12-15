@@ -1,0 +1,107 @@
+{
+  "name": "Bazm WhatsApp Order Automation (WAHA + Express + Chatwoot)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "waha-incoming",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "waha-webhook",
+      "name": "WAHA Incoming Message",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.body?.payload?.fromMe === true }}",
+              "value2": false
+            }
+          ],
+          "string": [
+            {
+              "value1": "={{ $json.body?.payload?.body || '' }}",
+              "operation": "isNotEmpty"
+            },
+            {
+              "value1": "={{ $json.body?.payload?.from || '' }}",
+              "operation": "notContains",
+              "value2": "status@broadcast"
+            }
+          ]
+        }
+      },
+      "id": "filter-incoming",
+      "name": "Filter Customer Messages",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:5000/api/whatsapp/message",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-WhatsApp-Secret",
+              "value": "REPLACE_WITH_WHATSAPP_WEBHOOK_SECRET"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ from: $json.body.payload.from, phone: $json.body.payload._data?.key?.remoteJidAlt || $json.body.payload._data?.key?.participantAlt || $json.body.payload.from, senderName: $json.body.payload._data?.pushName || $json.body.payload._data?.notifyName || '', text: $json.body.payload.body, messageId: $json.body.payload.id || $json.body.id || '' }) }}",
+        "options": {}
+      },
+      "id": "bazm-order-bot",
+      "name": "Bazm Express Order Bot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [740, 280]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://waha:3000/api/sendText",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "bazm-waha-local-key"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ session: 'default', chatId: $json.chatId, text: $json.reply }) }}",
+        "options": {}
+      },
+      "id": "waha-reply",
+      "name": "Send WhatsApp Reply (WAHA)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1000, 280]
+    }
+  ],
+  "connections": {
+    "WAHA Incoming Message": {
+      "main": [[{ "node": "Filter Customer Messages", "type": "main", "index": 0 }]]
+    },
+    "Filter Customer Messages": {
+      "main": [[{ "node": "Bazm Express Order Bot", "type": "main", "index": 0 }]]
+    },
+    "Bazm Express Order Bot": {
+      "main": [[{ "node": "Send WhatsApp Reply (WAHA)", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}

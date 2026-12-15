@@ -6038,3 +6038,25 @@ label,
     padding: 12px 16px;
   }
 }
+
+
+/* Full-width Orders Grid + Click-to-Open Order Details Modal */
+.orders-grid-full {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+}
+
+.orders-modal-backdrop {
+  display: flex !important;
+  z-index: 900;
+}
+
+.orders-modal-box {
+  max-width: 560px !important;
+  width: 94vw !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  border-radius: 16px !important;
+  position: static !important;
+}

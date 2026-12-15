@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
+import { getSocket } from '../../services/socket';
 import {
   CartIcon, PosIcon, TablesIcon, KitchenIcon, RidersIcon,
   MenuDishIcon, InventoryIcon, UsersIcon, ReportsIcon, AiIcon,
@@ -96,8 +97,15 @@ export default function Dashboard() {
 
   useEffect(() => {
     refreshBadges();
-    const t = setInterval(refreshBadges, 10000);
-    return () => clearInterval(t);
+    const socket = getSocket();
+    socket.on('orders:changed', refreshBadges);
+    socket.on('inventory:changed', refreshBadges);
+    const t = setInterval(refreshBadges, 30000);
+    return () => {
+      socket.off('orders:changed', refreshBadges);
+      socket.off('inventory:changed', refreshBadges);
+      clearInterval(t);
+    };
   }, [refreshBadges, tab]);
 
   const totalAlerts = (badges.Inventory || 0) + (badges.Staff || 0) + (badges.Riders || 0);

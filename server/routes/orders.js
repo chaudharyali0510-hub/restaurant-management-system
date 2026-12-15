@@ -8,6 +8,8 @@ const Settings = require('../models/Settings');
 const Table = require('../models/Table');
 const User = require('../models/User');
 const { upsertCustomer, deductStock, checkOrderStockIssues } = require('../utils/services');
+const { emitOrderEvent } = require('../services/realtime');
+const { sendBillPdfViaWaha } = require('../services/whatsappOrder');
 const { notifyOrder } = require('../integrations/n8n/notify');
 const { protect, authorize } = require('../middleware/auth');
 const { HttpError } = require('../middleware/error');
@@ -100,6 +102,7 @@ router.post('/', protect, placeLimiter, async (req, res, next) => {
     });
     await upsertCustomer(order.customer);
     notifyOrder(order, 'order.created');
+    emitOrderEvent('created', order);
     res.status(201).json({
       reference: order.reference,
       subtotal: order.subtotal,
@@ -235,24 +238,47 @@ router.post('/pos', staff, async (req, res, next) => {
     await upsertCustomer(order.customer);
     await deductStock(order);
     notifyOrder(order, 'order.created');
+    emitOrderEvent('created', order);
     res.status(201).json(order);
   } catch (e) {
     next(e);
   }
 });
 
-// Replace items on an order that has not gone to the kitchen yet (pending/confirmed).
+// Replace/edit items on an order.
+// Managers/Admins can edit or add items to any unpaid, non-cancelled POS order until the bill is paid.
+// Other roles / website orders can only edit while pending or confirmed.
 router.put('/:id/items', staff, async (req, res, next) => {
   try {
     const o = await Order.findById(req.params.id);
     if (!o) throw new HttpError(404, 'Order not found');
     if (req.user.role === 'waiter' && o.source === 'website') throw new HttpError(403, 'Waiters cannot access website orders');
-    if (!['pending', 'confirmed'].includes(o.status)) throw new HttpError(409, 'Order can no longer be edited');
+    if (o.status === 'cancelled') throw new HttpError(409, 'Cancelled orders cannot be edited');
     if (o.payment.status === 'paid') throw new HttpError(409, 'Paid orders cannot be edited');
-    o.items = await priceLines(req.body.items);
+
+    const isManagerPosEdit = o.source === 'pos' && ['admin', 'manager'].includes(req.user.role);
+    if (!isManagerPosEdit && !['pending', 'confirmed'].includes(o.status)) {
+      throw new HttpError(409, 'Order can no longer be edited');
+    }
+
+    const newLines = await priceLines(req.body.items);
+    if (!req.body.forceStock) {
+      const stockIssues = await checkOrderStockIssues(newLines);
+      if (stockIssues.length > 0) {
+        return res.status(409).json({
+          message: 'Updated order has insufficient stock.',
+          code: 'INSUFFICIENT_STOCK',
+          reasons: stockIssues,
+        });
+      }
+    }
+
+    o.items = newLines;
+    if (typeof req.body.notes === 'string') o.notes = req.body.notes.trim();
     o.subtotal = o.items.reduce((s, l) => s + l.price * l.quantity, 0);
     recomputeOrderTotals(o);
     await o.save();
+    emitOrderEvent('items_updated', o);
     res.json(o);
   } catch (e) {
     next(e);
@@ -293,6 +319,7 @@ router.patch('/:id/discount', protect, authorize('manager'), async (req, res, ne
     o.discountReason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 120) : '';
     recomputeOrderTotals(o);
     await o.save();
+    emitOrderEvent('discount_updated', o);
     res.json(o);
   } catch (e) {
     next(e);
@@ -307,6 +334,19 @@ router.get('/:id/bill', staff, async (req, res, next) => {
     if (req.user.role === 'waiter' && o.source === 'website') throw new HttpError(403, 'Waiters cannot access website orders');
     const settings = await Settings.get();
     const feedback = await buildFeedbackQr(o, req);
+
+    const subtotal = Number(o.subtotal) || 0;
+    const discount = Number(o.discount) || 0;
+    const deliveryFee = Number(o.deliveryFee) || 0;
+    const baseAfterDiscount = Math.max(0, subtotal - discount) + deliveryFee;
+
+    const cashTaxRate = settings.tax?.cash || 0;
+    const cardTaxRate = settings.tax?.card || 0;
+    const cashTaxAmount = Math.round((subtotal * cashTaxRate) / 100);
+    const cardTaxAmount = Math.round((subtotal * cardTaxRate) / 100);
+    const cashTotal = baseAfterDiscount + cashTaxAmount;
+    const cardTotal = baseAfterDiscount + cardTaxAmount;
+
     res.json({
       restaurant: { name: settings.name, address: settings.address, phone: settings.phone },
       reference: o.reference,
@@ -318,13 +358,19 @@ router.get('/:id/bill', staff, async (req, res, next) => {
         quantity: i.quantity,
         amount: i.price * i.quantity,
       })),
-      subtotal: o.subtotal,
-      discount: o.discount || 0,
+      subtotal,
+      discount,
       discountReason: o.discountReason || '',
-      deliveryFee: o.deliveryFee || 0,
+      deliveryFee,
       taxRate: o.taxRate || 0,
       taxAmount: o.taxAmount || 0,
       total: o.total,
+      cashTaxRate,
+      cashTaxAmount,
+      cashTotal,
+      cardTaxRate,
+      cardTaxAmount,
+      cardTotal,
       payment: o.payment,
       feedback,
     });
@@ -418,6 +464,7 @@ router.put('/:id', staff, async (req, res, next) => {
   try {
     const o = await Order.findById(req.params.id);
     if (!o) throw new HttpError(404, 'Order not found');
+    const prevStatus = o.status;
     if (req.user.role === 'waiter' && o.source === 'website') throw new HttpError(403, 'Waiters cannot access website orders');
     const isWebsiteDelivery = o.source === 'website' && o.orderType === 'delivery';
     if (req.body.payment) {
@@ -476,6 +523,16 @@ router.put('/:id', staff, async (req, res, next) => {
       await Table.updateOne({ _id: o.table, currentOrder: o._id }, { status: 'available', currentOrder: null });
     }
     if (['confirmed', 'preparing', 'ready', 'completed'].includes(o.status)) await deductStock(o);
+    if (o.source === 'whatsapp' && prevStatus !== 'confirmed' && o.status === 'confirmed') {
+      const fallbackPhone = String(o.customer?.phone || '').replace(/[^\d]/g, '');
+      const targetChatId = o.whatsappChatId || (fallbackPhone ? `${fallbackPhone}@c.us` : '');
+      if (targetChatId) {
+        Settings.get()
+          .then((settings) => sendBillPdfViaWaha({ chatId: targetChatId, order: o, settings }))
+          .catch(() => {});
+      }
+    }
+    emitOrderEvent('updated', o);
     res.json(o);
   } catch (e) {
     next(e);

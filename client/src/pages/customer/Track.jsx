@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import { api } from '../../services/api';
+import { getSocket } from '../../services/socket';
 
 export default function Track() {
   const { reference } = useParams();
@@ -26,11 +27,29 @@ export default function Track() {
     if (reference) lookup(reference);
   }, [reference, lookup]);
 
-  // Auto-refresh live status every 5 seconds while tracking an active order.
+  // Subscribe to real-time Socket.io updates for the tracked order reference (with 30s fallback poll).
   useEffect(() => {
     if (!activeRef) return undefined;
-    const t = setInterval(() => lookup(activeRef), 5000);
-    return () => clearInterval(t);
+    const socket = getSocket();
+    const cleanRef = activeRef.trim().toUpperCase();
+    const joinRoom = () => socket.emit('track:join', cleanRef);
+    const onTrackUpdate = (payload) => {
+      if (payload?.reference && payload.reference.toUpperCase() === cleanRef) {
+        setOrder((prev) => (prev ? { ...prev, ...payload } : prev));
+      }
+    };
+
+    joinRoom();
+    socket.on('connect', joinRoom);
+    socket.on('order:track', onTrackUpdate);
+    const t = setInterval(() => lookup(activeRef), 30000);
+
+    return () => {
+      socket.emit('track:leave', cleanRef);
+      socket.off('connect', joinRoom);
+      socket.off('order:track', onTrackUpdate);
+      clearInterval(t);
+    };
   }, [activeRef, lookup]);
 
   return (
@@ -54,7 +73,7 @@ export default function Track() {
             ))}
           </ul>
           <p><strong>Total: Rs. {order.total}</strong></p>
-          <p className="muted">Live status refreshes automatically every 5 seconds.</p>
+          <p className="muted">Live status updates automatically in real time.</p>
         </div>
       )}
     </div>

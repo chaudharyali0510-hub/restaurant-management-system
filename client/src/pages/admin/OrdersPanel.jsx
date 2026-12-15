@@ -1,7 +1,9 @@
-import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import { api } from '../../services/api';
+import { getSocket } from '../../services/socket';
 import { useAuth } from '../../context/AuthContext';
 import { ReceiptIcon, SearchIcon, CartIcon, PlayIcon, CheckCircleIcon, XCircleIcon, QrIcon } from '../../components/Icons';
+import CustomizeModal from '../../components/CustomizeModal';
 
 const FILTERS = [
   { key: 'all', label: 'All' },
@@ -27,6 +29,11 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
   const [discValue, setDiscValue] = useState('');
   const [discReason, setDiscReason] = useState('');
   const [discBusy, setDiscBusy] = useState(false);
+  const [editModal, setEditModal] = useState(null); // { order, lines, notes }
+  const [menuList, setMenuList] = useState([]);
+  const [menuQuery, setMenuQuery] = useState('');
+  const [customizingDish, setCustomizingDish] = useState(null);
+  const [editBusy, setEditBusy] = useState(false);
   const [error, setError] = useState('');
   const canPay = ['admin', 'manager', 'cashier'].includes(user.role);
   const canManageStatus = ['admin', 'manager', 'cashier'].includes(user.role);
@@ -36,7 +43,16 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
     api('/orders', { token }).then(setOrders).catch((e) => setError(e.message));
     api('/settings').then((s) => setTax({ cash: s.tax?.cash || 0, card: s.tax?.card || 0 })).catch(() => {});
   }, [token]);
-  useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, [load]);
+  useEffect(() => {
+    load();
+    const socket = getSocket();
+    socket.on('orders:changed', load);
+    const t = setInterval(load, 30000);
+    return () => {
+      socket.off('orders:changed', load);
+      clearInterval(t);
+    };
+  }, [load]);
 
   const counts = useMemo(() => {
     const active = orders.filter((o) => !['completed', 'cancelled'].includes(o.status)).length;
@@ -66,67 +82,20 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
   }, [orders, filter, search, sortBy]);
 
   const selected = useMemo(
-    () => visibleOrders.find((o) => o._id === selectedId) || visibleOrders[0] || null,
-    [visibleOrders, selectedId]
+    () => orders.find((o) => o._id === selectedId) || null,
+    [orders, selectedId]
   );
 
-  const detailRef = useRef(null);
-
-  // Bi-directional sticky scroll for tall order details:
-  // scrolling down scrolls the detail card to its bottom and pins it there;
-  // scrolling up immediately brings the top of the detail card back into view and pins it at the top.
+  // Close Order Details modal on Escape (unless a child modal is open)
   useEffect(() => {
-    const card = detailRef.current;
-    if (!card) return;
-    const TOP_OFFSET = 82;
-    const BOTTOM_GAP = 20;
-    let currentTop = TOP_OFFSET;
-    let lastScrollY = window.scrollY;
-    card.style.top = `${TOP_OFFSET}px`;
-
-    const clampCurrent = () => {
-      const minTop = Math.min(TOP_OFFSET, window.innerHeight - card.offsetHeight - BOTTOM_GAP);
-      if (minTop >= TOP_OFFSET) {
-        currentTop = TOP_OFFSET;
-      } else {
-        currentTop = Math.max(minTop, Math.min(TOP_OFFSET, currentTop));
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !editModal && !stockWarning && !qrModal) {
+        setMobileOpen(false);
       }
-      card.style.top = `${currentTop}px`;
     };
-
-    const onScroll = () => {
-      const y = window.scrollY;
-      const delta = y - lastScrollY;
-      lastScrollY = y;
-      if (delta === 0) return;
-
-      const splitRect = card.parentElement ? card.parentElement.getBoundingClientRect() : null;
-      const minTop = Math.min(TOP_OFFSET, window.innerHeight - card.offsetHeight - BOTTOM_GAP);
-
-      if (minTop >= TOP_OFFSET || (splitRect && splitRect.top >= TOP_OFFSET)) {
-        currentTop = TOP_OFFSET;
-      } else {
-        const rectTop = card.getBoundingClientRect().top;
-        const base = Math.max(minTop, Math.min(TOP_OFFSET, rectTop));
-        currentTop = Math.max(minTop, Math.min(TOP_OFFSET, base - delta));
-      }
-      card.style.top = `${currentTop}px`;
-    };
-
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', clampCurrent);
-    let ro;
-    if (typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(clampCurrent);
-      ro.observe(card);
-    }
-
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', clampCurrent);
-      if (ro) ro.disconnect();
-    };
-  }, [selected?._id]);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editModal, stockWarning, qrModal]);
 
   const update = async (id, body, order) => {
     setError('');
@@ -182,6 +151,89 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
     setDiscReason(selected?.discountReason || '');
   }, [selected?._id, selected?.discount, selected?.discountReason]);
 
+  const openEditPosOrder = async (order) => {
+    setError('');
+    setMenuQuery('');
+    if (menuList.length === 0) {
+      api('/menu').then(setMenuList).catch(() => {});
+    }
+    setEditModal({
+      order,
+      notes: order.notes || '',
+      lines: (order.items || []).map((i) => ({
+        key: `${i.menuItem}|${i.portion || ''}|${(i.addons || []).slice().sort().join(',')}`,
+        menuItem: i.menuItem,
+        name: i.name,
+        portion: i.portion || undefined,
+        addons: i.addons || [],
+        price: i.price,
+        quantity: i.quantity,
+      })),
+    });
+  };
+
+  const addDishToEdit = (dish, opts) => {
+    const portion = opts?.portion;
+    const addons = opts?.addons || [];
+    const price = opts?.unitPrice ?? dish.price;
+    const addQty = Math.max(1, Number(opts?.quantity) || 1);
+    const key = `${dish._id}|${portion || ''}|${addons.slice().sort().join(',')}`;
+    setEditModal((prev) => {
+      if (!prev) return prev;
+      const hit = prev.lines.find((l) => l.key === key);
+      const lines = hit
+        ? prev.lines.map((l) => (l.key === key ? { ...l, quantity: l.quantity + addQty } : l))
+        : [...prev.lines, { key, menuItem: dish._id, name: dish.name, portion, addons, price, quantity: addQty }];
+      return { ...prev, lines };
+    });
+  };
+
+  const updateEditQty = (key, qty) => {
+    setEditModal((prev) => {
+      if (!prev) return prev;
+      const lines = qty <= 0
+        ? prev.lines.filter((l) => l.key !== key)
+        : prev.lines.map((l) => (l.key === key ? { ...l, quantity: qty } : l));
+      return { ...prev, lines };
+    });
+  };
+
+  const saveEditPosOrder = async (forceStock = false) => {
+    if (!editModal || editModal.lines.length === 0) return;
+    setError('');
+    setEditBusy(true);
+    try {
+      await api(`/orders/${editModal.order._id}/items`, {
+        method: 'PUT',
+        token,
+        body: {
+          notes: editModal.notes,
+          ...(forceStock && { forceStock: true }),
+          items: editModal.lines.map((l) => ({
+            menuItem: l.menuItem,
+            quantity: l.quantity,
+            ...(l.portion && { portion: l.portion }),
+            ...(l.addons?.length > 0 && { addons: l.addons }),
+          })),
+        },
+      });
+      setEditModal(null);
+      load();
+    } catch (e) {
+      if (e.data?.code === 'INSUFFICIENT_STOCK') {
+        const reasons = (e.data.reasons || [e.message]).map((r) => `• ${r}`).join('\n');
+        if (window.confirm(`Order cannot be completed cleanly due to the following reason(s):\n\n${reasons}\n\nStill want to continue?`)) {
+          setEditBusy(false);
+          return saveEditPosOrder(true);
+        }
+      } else {
+        setError(e.message);
+      }
+    } finally {
+      setEditBusy(false);
+    }
+  };
+
   const showBill = async (id) => {
     try {
       const b = await api(`/orders/${id}/bill`, { token });
@@ -189,7 +241,16 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
       const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
       const discountLine = b.discount > 0 ? `Discount (Dine-in): -Rs. ${b.discount}\n` : '';
       const feeLine = b.deliveryFee > 0 ? `Delivery: Rs. ${b.deliveryFee}\n` : '';
-      const taxLine = b.taxAmount > 0 ? `Tax (${b.taxRate}% on subtotal): Rs. ${b.taxAmount}\n` : '';
+      const bothTaxLines =
+        `Cash Tax (${b.cashTaxRate}%): Rs. ${b.cashTaxAmount}\n` +
+        `TOTAL (CASH): Rs. ${b.cashTotal}\n` +
+        `--------------------------------\n` +
+        `Card Tax (${b.cardTaxRate}%): Rs. ${b.cardTaxAmount}\n` +
+        `TOTAL (CARD): Rs. ${b.cardTotal}\n`;
+      const paidSummary =
+        b.payment?.status === 'paid' && ['cash', 'card'].includes(b.payment?.method)
+          ? `--------------------------------\nPAID (${b.payment.method.toUpperCase()}): Rs. ${b.total}\n`
+          : '';
       const qrBlock = b.feedback?.qrDataUrl
         ? `<div style="text-align:center;margin-top:14px;padding-top:12px;border-top:1px dashed #666;font-family:monospace">
             <div style="font-size:12px;font-weight:bold;margin-bottom:6px">Enjoyed your meal?</div>
@@ -197,7 +258,7 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
             <div style="font-size:11px;margin-top:4px">Scan to share your feedback</div>
           </div>`
         : '';
-      w.document.write(`<pre style="font-family:monospace">${esc(b.restaurant.name)}\n${esc(b.restaurant.address || '')}\n${esc(b.restaurant.phone || '')}\n--------------------------------\nOrder: ${esc(b.reference)}\n${new Date(b.date).toLocaleString()}\n${esc(b.orderType)}\n--------------------------------\n${b.lines.map((l) => `${l.quantity} x ${esc(l.name)}  @${l.price} = ${l.amount}`).join('\n')}\n--------------------------------\nSubtotal: Rs. ${b.subtotal}\n${discountLine}${feeLine}${taxLine}TOTAL: Rs. ${b.total}\nPayment: ${esc(b.payment.method)} (${esc(b.payment.status)})</pre>${qrBlock}`);
+      w.document.write(`<pre style="font-family:monospace">${esc(b.restaurant.name)}\n${esc(b.restaurant.address || '')}\n${esc(b.restaurant.phone || '')}\n--------------------------------\nOrder: ${esc(b.reference)}\n${new Date(b.date).toLocaleString()}\n${esc(b.orderType)}\n--------------------------------\n${b.lines.map((l) => `${l.quantity} x ${esc(l.name)}  @${l.price} = ${l.amount}`).join('\n')}\n--------------------------------\nSubtotal: Rs. ${b.subtotal}\n${discountLine}${feeLine}${bothTaxLines}${paidSummary}Payment: ${esc(b.payment.method)} (${esc(b.payment.status)})</pre>${qrBlock}`);
       w.document.close();
       w.print();
     } catch (e) { setError(e.message); }
@@ -328,25 +389,52 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
             {selected.notes && <p className="note" style={{ marginTop: 8 }}>Note: {selected.notes}</p>}
           </div>
 
-          <div className="detail-total-box">
-            <div className="row" style={{ fontSize: '0.88rem' }}><span>Subtotal</span><span>Rs. {selected.subtotal}</span></div>
-            {selected.discount > 0 && (
-              <div className="row" style={{ fontSize: '0.88rem', color: '#15803d' }}>
-                <span>Discount{selected.discountReason ? ` (${selected.discountReason})` : ''}</span>
-                <span>-Rs. {selected.discount}</span>
+          {(() => {
+            const sub = Number(selected.subtotal) || 0;
+            const disc = Number(selected.discount) || 0;
+            const fee = Number(selected.deliveryFee) || 0;
+            const base = Math.max(0, sub - disc) + fee;
+            const cashTaxAmt = Math.round((sub * (tax.cash || 0)) / 100);
+            const cardTaxAmt = Math.round((sub * (tax.card || 0)) / 100);
+            const cashTot = base + cashTaxAmt;
+            const cardTot = base + cardTaxAmt;
+            return (
+              <div className="detail-total-box">
+                <div className="row" style={{ fontSize: '0.88rem' }}><span>Subtotal</span><span>Rs. {sub}</span></div>
+                {disc > 0 && (
+                  <div className="row" style={{ fontSize: '0.88rem', color: '#15803d' }}>
+                    <span>Discount{selected.discountReason ? ` (${selected.discountReason})` : ''}</span>
+                    <span>-Rs. {disc}</span>
+                  </div>
+                )}
+                {fee > 0 && (
+                  <div className="row" style={{ fontSize: '0.88rem' }}><span>Delivery Fee</span><span>Rs. {fee}</span></div>
+                )}
+
+                <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px dashed var(--border)', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <div className="row" style={{ fontSize: '0.84rem' }}>
+                    <span>Cash Tax ({tax.cash}%)</span>
+                    <span>Rs. {cashTaxAmt}</span>
+                  </div>
+                  <div className="row" style={{ fontSize: '0.94rem', fontWeight: 700, color: selected.payment?.method === 'cash' ? 'var(--forest)' : 'inherit' }}>
+                    <span>Total (Cash){selected.payment?.method === 'cash' && isPaid ? ' ✓' : ''}</span>
+                    <span>Rs. {cashTot}</span>
+                  </div>
+                </div>
+
+                <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px dashed var(--border)', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <div className="row" style={{ fontSize: '0.84rem' }}>
+                    <span>Card Tax ({tax.card}%)</span>
+                    <span>Rs. {cardTaxAmt}</span>
+                  </div>
+                  <div className="row" style={{ fontSize: '0.94rem', fontWeight: 700, color: selected.payment?.method === 'card' ? 'var(--forest)' : 'inherit' }}>
+                    <span>Total (Card){selected.payment?.method === 'card' && isPaid ? ' ✓' : ''}</span>
+                    <span>Rs. {cardTot}</span>
+                  </div>
+                </div>
               </div>
-            )}
-            {selected.deliveryFee > 0 && (
-              <div className="row" style={{ fontSize: '0.88rem' }}><span>Delivery Fee</span><span>Rs. {selected.deliveryFee}</span></div>
-            )}
-            {selected.taxAmount > 0 && (
-              <div className="row" style={{ fontSize: '0.88rem' }}><span>Tax ({selected.taxRate}% on subtotal)</span><span>Rs. {selected.taxAmount}</span></div>
-            )}
-            <div className="row" style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid var(--border)' }}>
-              <strong>Total Amount</strong>
-              <strong style={{ fontSize: '1.12rem', color: 'var(--forest)' }}>Rs. {selected.total}</strong>
-            </div>
-          </div>
+            );
+          })()}
 
           {canDiscount && selected.orderType === 'dine-in' && !isFinal && (
             <form className="detail-section" onSubmit={applyDiscount} style={{ marginTop: 10 }}>
@@ -411,6 +499,12 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
             <button type="button" className="btn-outline" onClick={() => showBill(selected._id)}>
               <ReceiptIcon /> Print Bill
             </button>
+
+            {canDiscount && selected.source === 'pos' && !isPaid && selected.status !== 'cancelled' && (
+              <button type="button" className="btn-outline" onClick={() => openEditPosOrder(selected)}>
+                Edit / Add Items
+              </button>
+            )}
 
             {selected.orderType === 'dine-in' && selected.status !== 'cancelled' && (
               <button type="button" className="btn-outline" onClick={() => showFeedbackQr(selected._id)}>
@@ -563,57 +657,168 @@ export default function OrdersPanel({ onNewOrder, onAssignRider }) {
       {visibleOrders.length === 0 ? (
         <div className="panel"><p className="muted" style={{ margin: 0 }}>No orders match this filter.</p></div>
       ) : (
-        <div className="orders-split">
-          <div className="orders-list">
-            {visibleOrders.map((o) => {
-              const active = selected && selected._id === o._id;
-              const paid = o.payment?.status === 'paid' && ['cash', 'card'].includes(o.payment?.method);
-              return (
-                <button
-                  type="button"
-                  key={o._id}
-                  className={active ? 'order-summary-card active' : 'order-summary-card'}
-                  onClick={() => { setSelectedId(o._id); setMobileOpen(true); }}
-                >
-                  <div className="row" style={{ marginBottom: 10 }}>
-                    <strong className="order-ref">{o.reference}</strong>
-                    <strong className="order-total" style={{ fontSize: '1.05rem' }}>Rs. {o.total}</strong>
-                  </div>
-                  <div className="order-tags" style={{ marginBottom: 12 }}>
-                    <span className="order-tag tag-source">{o.source}</span>
-                    <span className="order-tag tag-type">{o.orderType}</span>
-                    <span className="order-tag tag-waiter">{o.status}</span>
-                    {o.table && <span className="order-tag tag-table">T{o.table.number}</span>}
-                    {paid && <span className="order-tag tag-source">Paid</span>}
-                  </div>
-                  <div className="row muted" style={{ fontSize: '0.84rem' }}>
-                    <span>
-                      {o.customer?.name || 'Walk-in'} &nbsp;&middot;&nbsp;{' '}
-                      {new Date(o.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                    <span className="card-chevron">&rsaquo;</span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          {selected && (
-            <div ref={detailRef} className="orders-detail-card orders-detail-desktop">
-              {renderDetailContent(false)}
-            </div>
-          )}
+        <div className="orders-grid-full">
+          {visibleOrders.map((o) => {
+            const active = mobileOpen && selected && selected._id === o._id;
+            const paid = o.payment?.status === 'paid' && ['cash', 'card'].includes(o.payment?.method);
+            return (
+              <button
+                type="button"
+                key={o._id}
+                className={active ? 'order-summary-card active' : 'order-summary-card'}
+                onClick={() => { setSelectedId(o._id); setMobileOpen(true); }}
+              >
+                <div className="row" style={{ marginBottom: 10 }}>
+                  <strong className="order-ref">{o.reference}</strong>
+                  <strong className="order-total" style={{ fontSize: '1.05rem' }}>Rs. {o.total}</strong>
+                </div>
+                <div className="order-tags" style={{ marginBottom: 12 }}>
+                  <span className="order-tag tag-source">{o.source}</span>
+                  <span className="order-tag tag-type">{o.orderType}</span>
+                  <span className="order-tag tag-waiter">{o.status}</span>
+                  {o.table && <span className="order-tag tag-table">T{o.table.number}</span>}
+                  {paid && <span className="order-tag tag-source">Paid</span>}
+                </div>
+                <div className="row muted" style={{ fontSize: '0.84rem' }}>
+                  <span>
+                    {o.customer?.name || 'Walk-in'} &nbsp;&middot;&nbsp;{' '}
+                    {new Date(o.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                  <span className="card-chevron">&rsaquo;</span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       )}
 
       {mobileOpen && selected && (
-        <div className="modal-backdrop orders-detail-modal" onClick={() => setMobileOpen(false)}>
-          <div className="modal-box orders-detail-card" style={{ padding: 0, overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-backdrop orders-modal-backdrop" onClick={() => setMobileOpen(false)}>
+          <div className="modal-box orders-detail-card orders-modal-box" onClick={(e) => e.stopPropagation()}>
             <div style={{ maxHeight: '88vh', overflowY: 'auto' }}>
               {renderDetailContent(true)}
             </div>
           </div>
         </div>
+      )}
+
+      {editModal && (
+        <div className="modal-backdrop" onClick={() => !editBusy && setEditModal(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 760, width: '95vw' }}>
+            <div className="row" style={{ marginBottom: 10 }}>
+              <div>
+                <h3 style={{ margin: 0 }}>Edit POS Order — {editModal.order.reference}</h3>
+                <p className="muted" style={{ margin: '2px 0 0', fontSize: '0.84rem' }}>
+                  Adjust quantities, remove items, or add new dishes before the bill is paid.
+                </p>
+              </div>
+              <button type="button" className="sm danger" onClick={() => setEditModal(null)}>&times;</button>
+            </div>
+
+            <div className="two" style={{ gap: 16, alignItems: 'start' }}>
+              <div>
+                <strong style={{ display: 'block', marginBottom: 8 }}>Current Order Items ({editModal.lines.reduce((s, l) => s + l.quantity, 0)})</strong>
+                {editModal.lines.length === 0 ? (
+                  <p className="muted">Order must have at least 1 item (or cancel the order instead).</p>
+                ) : (
+                  <div style={{ maxHeight: 280, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {editModal.lines.map((l) => (
+                      <div className="row line" key={l.key} style={{ gap: 8 }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <strong>{l.name}</strong>
+                          {l.portion && <span className="badge" style={{ marginLeft: 6 }}>{l.portion}</span>}
+                          {l.addons?.length > 0 && <div className="muted" style={{ fontSize: '0.78rem' }}>+ {l.addons.join(', ')}</div>}
+                          <div className="muted" style={{ fontSize: '0.8rem' }}>Rs. {l.price} each</div>
+                        </div>
+                        <div className="row" style={{ gap: 4, flexWrap: 'nowrap' }}>
+                          <button type="button" className="sm" onClick={() => updateEditQty(l.key, l.quantity - 1)}>−</button>
+                          <span style={{ minWidth: 22, textAlign: 'center', fontWeight: 700 }}>{l.quantity}</span>
+                          <button type="button" className="sm" onClick={() => updateEditQty(l.key, l.quantity + 1)}>+</button>
+                          <button type="button" className="sm danger" onClick={() => updateEditQty(l.key, 0)}>&times;</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <label style={{ marginTop: 10 }}>
+                  Order Notes
+                  <input
+                    value={editModal.notes}
+                    onChange={(e) => setEditModal((p) => ({ ...p, notes: e.target.value }))}
+                    placeholder="Optional kitchen notes..."
+                  />
+                </label>
+
+                <div className="row" style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+                  <span>New Subtotal</span>
+                  <strong>Rs. {editModal.lines.reduce((s, l) => s + l.price * l.quantity, 0)}</strong>
+                </div>
+              </div>
+
+              <div>
+                <strong style={{ display: 'block', marginBottom: 8 }}>Add More Dishes</strong>
+                <input
+                  type="search"
+                  placeholder="Search menu..."
+                  value={menuQuery}
+                  onChange={(e) => setMenuQuery(e.target.value)}
+                  style={{ marginBottom: 8 }}
+                />
+                <div style={{ maxHeight: 300, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {menuList
+                    .filter((m) => !menuQuery.trim() || m.name.toLowerCase().includes(menuQuery.trim().toLowerCase()))
+                    .map((m) => {
+                      const hasCustom = (m.portions?.length || 0) > 0 || (m.addons?.length || 0) > 0;
+                      const minP = m.portions?.length > 0 ? Math.min(...m.portions.map((p) => p.price)) : m.price;
+                      return (
+                        <div className="row line" key={m._id} style={{ gap: 8 }}>
+                          <span>
+                            <strong>{m.name}</strong>
+                            <span className="muted" style={{ marginLeft: 6, fontSize: '0.82rem' }}>
+                              {m.portions?.length > 0 ? `From Rs. ${minP}` : `Rs. ${m.price}`}
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            className="sm"
+                            onClick={() => (hasCustom ? setCustomizingDish(m) : addDishToEdit(m))}
+                          >
+                            + Add
+                          </button>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            </div>
+
+            <div className="row" style={{ justifyContent: 'flex-end', gap: 10, marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+              <button type="button" className="btn-outline" onClick={() => setEditModal(null)} disabled={editBusy}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={editBusy || editModal.lines.length === 0}
+                onClick={() => saveEditPosOrder(false)}
+              >
+                {editBusy ? 'Saving...' : 'Save Order Changes'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {customizingDish && (
+        <CustomizeModal
+          item={customizingDish}
+          actionLabel="Add to order"
+          onClose={() => setCustomizingDish(null)}
+          onConfirm={(opts) => {
+            addDishToEdit(customizingDish, opts);
+            setCustomizingDish(null);
+          }}
+        />
       )}
 
       {stockWarning && (
