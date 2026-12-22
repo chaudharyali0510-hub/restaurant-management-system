@@ -81,7 +81,7 @@ function isLidValue(raw) {
 }
 
 // Resolve WhatsApp @lid JIDs to real phone number & pushName via WAHA's local REST API (cached).
-async function resolveWahaContact(chatId, from, senderName) {
+async function resolveWahaContact(chatId, from, senderName, sessionName) {
   let phone = !isLidValue(from) ? normalizePhone(from) : '';
   let name = typeof senderName === 'string' ? senderName.trim() : '';
 
@@ -90,7 +90,9 @@ async function resolveWahaContact(chatId, from, senderName) {
     return { phone: phone || normalizePhone(from || chatId), name };
   }
 
-  const cached = lidCache.get(chatId);
+  const wahaSession = sessionName || process.env.WAHA_SESSION || 'default';
+  const cacheKey = `${wahaSession}:${chatId}`;
+  const cached = lidCache.get(cacheKey);
   if (cached && Date.now() - cached.updatedAt < LID_CACHE_TTL_MS) {
     return {
       phone: phone || cached.phone || normalizePhone(from || chatId),
@@ -100,7 +102,6 @@ async function resolveWahaContact(chatId, from, senderName) {
 
   const wahaBase = String(process.env.WAHA_BASE_URL || 'http://localhost:3002').replace(/\/+$/, '');
   const wahaKey = process.env.WAHA_API_KEY || 'bazm-waha-local-key';
-  const wahaSession = process.env.WAHA_SESSION || 'default';
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3000);
@@ -116,7 +117,7 @@ async function resolveWahaContact(chatId, from, senderName) {
         const pushName = incoming?._data?.pushName || incoming?._data?.notifyName || '';
         const resolvedPhone = altJid && !isLidValue(altJid) ? normalizePhone(altJid) : '';
         if (resolvedPhone || pushName) {
-          lidCache.set(chatId, { phone: resolvedPhone, name: pushName, updatedAt: Date.now() });
+          lidCache.set(cacheKey, { phone: resolvedPhone, name: pushName, updatedAt: Date.now() });
           if (!phone && resolvedPhone) phone = resolvedPhone;
           if (!name && pushName) name = pushName;
         }
@@ -461,11 +462,11 @@ function buildConfirmationMessage(session, settings) {
 }
 
 // Send the official order Bill PDF to the customer via WAHA (non-blocking)
-async function sendBillPdfViaWaha({ chatId, order, settings }) {
+async function sendBillPdfViaWaha({ chatId, sessionName, order, settings }) {
   if (!chatId || process.env.WHATSAPP_DISABLE_WAHA_LOOKUP === '1') return false;
   const wahaBase = String(process.env.WAHA_BASE_URL || 'http://localhost:3002').replace(/\/+$/, '');
   const wahaKey = process.env.WAHA_API_KEY || 'bazm-waha-local-key';
-  const wahaSession = process.env.WAHA_SESSION || 'default';
+  const wahaSession = sessionName || process.env.WAHA_SESSION || 'default';
   try {
     const pdfBuffer = await generateOrderBillPdf(order, settings);
     const controller = new AbortController();
@@ -588,18 +589,19 @@ async function mirrorToChatwoot({ phone, name, incomingText, replyText, handoff 
   }
 }
 
-async function handleWhatsAppMessage({ chatId, from, senderName, text, messageId } = {}) {
-  const resolved = await resolveWahaContact(chatId, from, senderName);
+async function handleWhatsAppMessage({ sessionName, chatId, from, senderName, text, messageId } = {}) {
+  const wahaSession = String(sessionName || process.env.WAHA_SESSION || 'default').trim() || 'default';
+  const resolved = await resolveWahaContact(chatId, from, senderName, wahaSession);
   const phone = resolved.phone;
-  const sessionKey = String(chatId || phone || '').trim();
-  if (phone && chatId) phoneToChatId.set(phone, String(chatId));
+  const sessionKey = `${wahaSession}:${String(chatId || phone || '').trim()}`;
+  if (phone && chatId) phoneToChatId.set(phone, { chatId: String(chatId), sessionName: wahaSession });
   const cleanText = String(text || '').trim();
   if (!phone || !cleanText) {
     return { reply: 'Please send a valid message.', state: 'idle' };
   }
 
   // Deduplicate repeated WAHA/n8n webhook deliveries for the same WhatsApp message ID
-  if (messageId && isDuplicateMessage(String(messageId))) {
+  if (messageId && isDuplicateMessage(`${wahaSession}:${String(messageId)}`)) {
     const existing = getSession(sessionKey);
     return { reply: '', ignored: true, state: existing ? existing.state : 'idle' };
   }
@@ -689,6 +691,7 @@ async function handleWhatsAppMessage({ chatId, from, senderName, text, messageId
           reference: makeReference(),
           source: 'whatsapp',
           ...(chatId && { whatsappChatId: chatId }),
+          whatsappSession: wahaSession,
           orderType: confirmed.orderType,
           customer: {
             name: confirmed.name,
@@ -864,11 +867,11 @@ async function handleWhatsAppMessage({ chatId, from, senderName, text, messageId
 }
 
 // Send a plain text message to WhatsApp via WAHA (used when human agent replies in Chatwoot)
-async function sendTextViaWaha({ chatId, text }) {
+async function sendTextViaWaha({ chatId, sessionName, text }) {
   if (!chatId || !text || process.env.WHATSAPP_DISABLE_WAHA_LOOKUP === '1') return false;
   const wahaBase = String(process.env.WAHA_BASE_URL || 'http://localhost:3002').replace(/\/+$/, '');
   const wahaKey = process.env.WAHA_API_KEY || 'bazm-waha-local-key';
-  const wahaSession = process.env.WAHA_SESSION || 'default';
+  const wahaSession = sessionName || process.env.WAHA_SESSION || 'default';
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
   try {
@@ -919,12 +922,15 @@ async function handleChatwootOutbound(payload) {
     return { handled: false, reason: 'bot_echo_sig' };
   }
 
-  const chatId = phoneToChatId.get(phone) || `${phone.replace(/[^\d]/g, '')}@c.us`;
-  const sent = await sendTextViaWaha({ chatId, text });
+  const mapped = phoneToChatId.get(phone);
+  const chatId = (typeof mapped === 'string' ? mapped : mapped?.chatId) || `${phone.replace(/[^\d]/g, '')}@c.us`;
+  const wahaSession = (typeof mapped === 'object' && mapped?.sessionName) || process.env.WAHA_SESSION || 'default';
+  const sent = await sendTextViaWaha({ chatId, sessionName: wahaSession, text });
   if (sent) {
     // Pause automated bot for this chat while the human agent is actively replying
-    const existing = getSession(chatId);
-    setSession(chatId, {
+    const sessionKey = `${wahaSession}:${chatId}`;
+    const existing = getSession(sessionKey);
+    setSession(sessionKey, {
       state: 'human_handoff',
       phone,
       name: existing?.name || payload.conversation?.meta?.sender?.name || '',
@@ -933,7 +939,7 @@ async function handleChatwootOutbound(payload) {
       address: '',
     });
   }
-  return { handled: sent, chatId, phone };
+  return { handled: sent, chatId, session: wahaSession, phone };
 }
 
 module.exports = {

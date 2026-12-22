@@ -15,8 +15,10 @@ import Dashboard from './pages/admin/Dashboard';
 import ChatWidget from './components/ChatWidget';
 import ChatwootWidget from './components/ChatwootWidget';
 
-const USE_CHATWOOT =
-  import.meta.env.VITE_CHAT_PROVIDER === 'chatwoot' && Boolean(import.meta.env.VITE_CHATWOOT_WEBSITE_TOKEN);
+const HAS_CHATWOOT_CONFIG =
+  (import.meta.env.VITE_CHAT_PROVIDER === 'chatwoot' || import.meta.env.VITE_CHAT_PROVIDER === 'both') &&
+  Boolean(import.meta.env.VITE_CHATWOOT_WEBSITE_TOKEN);
+const CHAT_MODE_KEY = 'bazm_chat_mode';
 
 const PinIcon = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -60,6 +62,27 @@ export default function App() {
   const { count } = useCart();
   const [settings, setSettings] = useState(null);
   const [introState, setIntroState] = useState('show'); // 'show' -> 'exit' -> 'done'
+  const [chatMode, setChatMode] = useState(() => {
+    if (!HAS_CHATWOOT_CONFIG) return 'custom';
+    try {
+      const saved = sessionStorage.getItem(CHAT_MODE_KEY);
+      if (saved === 'custom' || saved === 'chatwoot') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'ask';
+  });
+  const [chatwootFallbackNote, setChatwootFallbackNote] = useState(false);
+
+  const chooseChatMode = (mode) => {
+    setChatMode(mode);
+    setChatwootFallbackNote(false);
+    try {
+      sessionStorage.setItem(CHAT_MODE_KEY, mode);
+    } catch {
+      // ignore
+    }
+  };
   const nav = useNavigate();
   const location = useLocation();
   const isStaff = Boolean(user && user.role !== 'customer');
@@ -190,7 +213,102 @@ export default function App() {
           </div>
         </div>
       </footer>
-      {!isStaff && !isFeedbackPage && (USE_CHATWOOT ? <ChatwootWidget /> : <ChatWidget />)}
+      {!isStaff && !isFeedbackPage && chatMode === 'ask' && introState === 'done' && (
+        <div
+          role="dialog"
+          aria-label="Choose chat assistant"
+          style={{
+            position: 'fixed',
+            right: 20,
+            bottom: 20,
+            zIndex: 999,
+            width: 310,
+            background: '#ffffff',
+            border: '1.5px solid #d4a359',
+            borderRadius: 16,
+            padding: '14px 16px',
+            boxShadow: '0 14px 36px rgba(7, 91, 70, 0.22)',
+            fontFamily: 'inherit',
+          }}
+        >
+          <div style={{ fontWeight: 700, fontSize: 14, color: '#075B46', marginBottom: 4 }}>
+            Choose Chat Assistant
+          </div>
+          <div style={{ fontSize: 12, color: '#475569', marginBottom: 10, lineHeight: 1.4 }}>
+            Select how you want to test the customer chatbot:
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <button
+              type="button"
+              onClick={() => chooseChatMode('custom')}
+              style={{
+                background: '#075B46',
+                color: '#fff',
+                border: 'none',
+                borderRadius: 10,
+                padding: '9px 12px',
+                fontSize: 12.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+                textAlign: 'left',
+              }}
+            >
+              Built-in Gemini AI Chat
+              <span style={{ display: 'block', fontSize: 11, fontWeight: 400, opacity: 0.88 }}>
+                Works immediately (no Docker needed)
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => chooseChatMode('chatwoot')}
+              style={{
+                background: '#f8fafc',
+                color: '#0f172a',
+                border: '1px solid #cbd5e1',
+                borderRadius: 10,
+                padding: '9px 12px',
+                fontSize: 12.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+                textAlign: 'left',
+              }}
+            >
+              Chatwoot Live + AI Bot
+              <span style={{ display: 'block', fontSize: 11, fontWeight: 400, color: '#64748b' }}>
+                Uses local Docker Chatwoot (:3001)
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+      {!isStaff && !isFeedbackPage && chatMode === 'chatwoot' && (
+        <ChatwootWidget
+          onUnavailable={() => {
+            setChatwootFallbackNote(true);
+            chooseChatMode('custom');
+          }}
+        />
+      )}
+      {!isStaff && !isFeedbackPage && chatMode === 'custom' && <ChatWidget />}
+      {chatwootFallbackNote && !isStaff && !isFeedbackPage && (
+        <div
+          style={{
+            position: 'fixed',
+            right: 20,
+            bottom: 84,
+            zIndex: 998,
+            background: '#0f172a',
+            color: '#f8fafc',
+            fontSize: 11.5,
+            padding: '6px 10px',
+            borderRadius: 8,
+            boxShadow: '0 6px 18px rgba(0,0,0,0.2)',
+          }}
+          onClick={() => setChatwootFallbackNote(false)}
+        >
+          Chatwoot (:3001) not running — switched to Built-in Gemini AI.
+        </div>
+      )}
     </div>
   );
 }

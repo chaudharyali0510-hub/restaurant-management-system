@@ -8,13 +8,16 @@ function parseOrigins(raw) {
     .filter((s) => s && s !== '*' && s !== 'null');
 }
 
+const DEV_TUNNEL_RE = /^https:\/\/[a-z0-9.-]+\.(trycloudflare\.com|lhr\.life|loca\.lt|ngrok-free\.app|pinggy\.link|serveo\.net|serveousercontent\.com)$/i;
+
 // Only explicitly configured origins get CORS headers. Requests with no Origin header (curl, server-to-server,
 // same-origin) are unaffected; they are still subject to authentication. Credentials are enabled, so '*' is never allowed.
 function corsOptions(allowed) {
   const set = new Set(allowed);
+  const allowDevTunnel = process.env.NODE_ENV !== 'production';
   return {
     credentials: true,
-    origin: (origin, cb) => cb(null, !origin || set.has(origin)),
+    origin: (origin, cb) => cb(null, !origin || set.has(origin) || (allowDevTunnel && DEV_TUNNEL_RE.test(origin))),
   };
 }
 

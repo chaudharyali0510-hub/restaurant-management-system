@@ -3,13 +3,16 @@ import { useAuth } from '../context/AuthContext';
 
 const SCRIPT_ID = 'bazm-chatwoot-sdk';
 
-export default function ChatwootWidget() {
+export default function ChatwootWidget({ onUnavailable } = {}) {
   const { user } = useAuth();
   const websiteToken = import.meta.env.VITE_CHATWOOT_WEBSITE_TOKEN;
   const baseUrl = String(import.meta.env.VITE_CHATWOOT_BASE_URL || 'http://localhost:3001').replace(/\/+$/, '');
 
   useEffect(() => {
-    if (!websiteToken) return undefined;
+    if (!websiteToken) {
+      onUnavailable?.();
+      return undefined;
+    }
 
     window.chatwootSettings = {
       hideMessageBubble: false,
@@ -29,7 +32,8 @@ export default function ChatwootWidget() {
 
     const existing = document.getElementById(SCRIPT_ID);
     if (existing) {
-      initSdk();
+      if (window.chatwootSDK) initSdk();
+      else onUnavailable?.();
     } else {
       const script = document.createElement('script');
       script.id = SCRIPT_ID;
@@ -37,13 +41,17 @@ export default function ChatwootWidget() {
       script.async = true;
       script.defer = true;
       script.onload = initSdk;
+      script.onerror = () => {
+        script.remove();
+        onUnavailable?.();
+      };
       document.body.appendChild(script);
     }
 
     return () => {
       window.$chatwoot?.toggleBubbleVisibility('hide');
     };
-  }, [websiteToken, baseUrl]);
+  }, [websiteToken, baseUrl, onUnavailable]);
 
   useEffect(() => {
     const syncUser = () => {

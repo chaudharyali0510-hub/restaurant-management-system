@@ -30,6 +30,7 @@ router.post('/message', chatwootLimiter, async (req, res, next) => {
       return res.json({ ok: true, ignored: true });
     }
 
+    const sessionName = String(body.session || payload.session || process.env.WAHA_SESSION || 'default').trim() || 'default';
     const chatId = payload.from || body.from || '';
     const phoneSource =
       body.phone ||
@@ -50,13 +51,14 @@ router.post('/message', chatwootLimiter, async (req, res, next) => {
     }
 
     const result = await handleWhatsAppMessage({
+      sessionName,
       chatId,
       from: phoneSource,
       senderName,
       text,
       messageId,
     });
-    res.json({ ok: true, chatId, ...result });
+    res.json({ ok: true, session: sessionName, chatId, ...result });
   } catch (e) {
     next(e);
   }

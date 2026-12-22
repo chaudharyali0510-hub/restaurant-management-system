@@ -57,7 +57,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ from: $json.body.payload.from, phone: $json.body.payload._data?.key?.remoteJidAlt || $json.body.payload._data?.key?.participantAlt || $json.body.payload.from, senderName: $json.body.payload._data?.pushName || $json.body.payload._data?.notifyName || '', text: $json.body.payload.body, messageId: $json.body.payload.id || $json.body.id || '' }) }}",
+        "jsonBody": "={{ JSON.stringify({ session: $json.body.session || 'default', from: $json.body.payload.from, phone: $json.body.payload._data?.key?.remoteJidAlt || $json.body.payload._data?.key?.participantAlt || $json.body.payload.from, senderName: $json.body.payload._data?.pushName || $json.body.payload._data?.notifyName || '', text: $json.body.payload.body, messageId: $json.body.payload.id || $json.body.id || '' }) }}",
         "options": {}
       },
       "id": "bazm-order-bot",
@@ -81,7 +81,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ session: 'default', chatId: $json.chatId, text: $json.reply }) }}",
+        "jsonBody": "={{ JSON.stringify({ session: $json.session || 'default', chatId: $json.chatId, text: $json.reply }) }}",
         "options": {}
       },
       "id": "waha-reply",

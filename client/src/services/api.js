@@ -1,8 +1,13 @@
 import { safeUrl } from '../utils/safeUrl';
 
 // VITE_API_URL is the Vite name; REACT_APP_API_URL is still honoured so existing .env files keep working.
-const BASE = import.meta.env.VITE_API_URL || import.meta.env.REACT_APP_API_URL || 'http://localhost:5000/api';
-export const ASSET_ORIGIN = BASE.replace(/\/api\/?$/, '');
+// When accessed over a tunnel/remote host (e.g. *.trycloudflare.com), route via same-origin Vite proxy ('/api')
+// instead of pointing remote browsers at their own localhost:5000.
+const CONFIGURED_BASE = import.meta.env.VITE_API_URL || import.meta.env.REACT_APP_API_URL || 'http://localhost:5000/api';
+const isRemoteBrowser = typeof window !== 'undefined' && !['localhost', '127.0.0.1'].includes(window.location.hostname);
+const pointsToLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(CONFIGURED_BASE);
+const BASE = isRemoteBrowser && pointsToLocalhost ? '/api' : CONFIGURED_BASE;
+export const ASSET_ORIGIN = BASE === '/api' ? '' : BASE.replace(/\/api\/?$/, '');
 // Untrusted image URLs are scheme-checked before they reach an <img src>.
 export const assetUrl = (raw) => {
   const url = safeUrl(raw);

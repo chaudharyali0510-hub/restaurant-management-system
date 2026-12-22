@@ -526,9 +526,10 @@ router.put('/:id', staff, async (req, res, next) => {
     if (o.source === 'whatsapp' && prevStatus !== 'confirmed' && o.status === 'confirmed') {
       const fallbackPhone = String(o.customer?.phone || '').replace(/[^\d]/g, '');
       const targetChatId = o.whatsappChatId || (fallbackPhone ? `${fallbackPhone}@c.us` : '');
+      const targetSession = o.whatsappSession || process.env.WAHA_SESSION || 'default';
       if (targetChatId) {
         Settings.get()
-          .then((settings) => sendBillPdfViaWaha({ chatId: targetChatId, order: o, settings }))
+          .then((settings) => sendBillPdfViaWaha({ chatId: targetChatId, sessionName: targetSession, order: o, settings }))
           .catch(() => {});
       }
     }
